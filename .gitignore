@@ -1,0 +1,7 @@
+# junk
+*.pyc
+__pycache__/
+.venv/
+
+# secrets, never
+.env
