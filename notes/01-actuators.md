@@ -13,10 +13,17 @@ Paper: Proprioceptive Actuator Design in the MIT Cheetah (Wensing et al.), see r
 **Q:** So for Mac: pure A, pure B, or B + soft feet?                                                                                                  
 **A:** B with soft feet. and ofc with software-controlled "virtual springs" sure it may burn energy but hm. a sad price to pay
 
+**Q:** Mac stomping mid-trot vs Mac standing still holding his ~25 kg. Which is harder on the motor and why? What does that say about motor size?  
+**A:** Mid trot because on all fours 25KG = 245N is shared on all 4 legs. Meaning each leg experiences 61N, but mid trot that doubles because only 2 legs are active per trotting action. meaning 245N of force is put onto 2 legs. meaning 122N per leg. And not to forget decelerating and reversing momentum, as the motors aren't ONLY holding the weight but also absorption of the downward kinetic force and then suddenly bringing it back up. Which means the Ground Reaction Forces could be psh 2-3x the bodies total weight (like 500-750N) split across 2 leg stances. And what it tells me for how big the motor needs to be. Fuck. It's like 2 separate issues in itself. At standstill the motors hold up the body and even if load is balanced the load is still on meaning continuous heat losses with constant current holding the position would slow boil the motors up. And for mid trot hmmmmmm, definitely the current spikes and back-EMF (learned this the hard way with Project Odradek. Solenoids for ya.) as much energy is required to absorb shock and return the cunt in motion, causing massive current spikes and back EMF in response of shock. Fuck now I need to consider wattage voltage and amperage. kankerzooi.
+
+**Q:** Knee motor at the knee, or up at the hip with a rod or belt down the thigh? Why??  
+**A:** Hip always, sourced it from Mini cheetah and ofc I've come to lean on the 3 actuators per leg all located tightly bunched up at the hips. one on the body. 2 basically twins on the upper frame connected to the body connected actuator. and for the reasoning this is just gut and tbh eh im lazy. but fine reasoning for ya unsprung mass. Same shit as a car, heavy wheels and brakes make the suspension slow and crashy. Motor hanging at the knee = heavy end of the leg = slower swing, more energy burned every stride and harder slams on the ground. keep all the mass at the hip and the leg stays a light stick that whips fast meaning lugging less weight for excelleration.
+
 
 ## //Locked in for Mac rn
 - Wide pancake motors, as wide as fits in the hip
 - Low gear ratio, roughly 6:1 single stage planetary
 - No springs in the joints, backdrivable, virtual springs in software
 - Soft ball feet as the mini spring
-
+- All 3 motors per leg bunched at the hip, knee driven down the thigh-ish
+- Motor sized for trot peaks, heat checked against standing still
