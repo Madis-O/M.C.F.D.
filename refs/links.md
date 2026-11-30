@@ -5,6 +5,7 @@
 2. Mini Cheetah: https://ieeexplore.ieee.org/document/8793865
 3. MIT Cheetah 3: https://dspace.mit.edu/handle/1721.1/126619
 4. Rapid Locomotion via RL: https://arxiv.org/abs/2205.02824
+5. MIT Cheetah-Software: https://github.com/mit-biomimetics/Cheetah-Software
 
 ## //Spot
 - About Spot (joints, specs): https://dev.bostondynamics.com/docs/concepts/about_spot
