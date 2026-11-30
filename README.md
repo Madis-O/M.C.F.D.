@@ -1,6 +1,6 @@
-# MCFD
+# M.C.F.D.
 
-*Mechanical Canine. Em-Cee-Eff-Dee. "Mac" for nickname cus EmCeeEffDee can get tiring*
+*Mechanical Canine `Um05eUlFUmxjSEpsYzNOcGIyND0=`. Em-Cee-Eff-Dee. "Mac" for nickname cus MCFD can get tiring*
 
 My own robot dog. Paper design for now, real if the budget lets me. Minimum goal: it walks. Everything after that is iteration.
 
