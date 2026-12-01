@@ -9,7 +9,11 @@ Paper: MIT Cheetah 3: Design and Control of a Robust, Dynamic Quadruped Robot (B
 Update: Two cases tho. 1: hit something early: if its basically ground just plant the foot early and treat it as a step, if it snags mid swing then lift and reswing higher.  
 2: found nothing: leg expected current to spike but it doesnt, so keep reaching down to find ground and shift weight onto the other legs meanwhile. Cheetah 3 doesnt trust just the current btw, it mixes timing in the gait + foot height + force to guess "am I touching ground yes/no".
 
+**Q:** Metronome (fixed clock) or event-based (switch when the leg actually feels ground)? What goes wrong with the other one once the ground isnt perfectly flat?  
+**A:** Event based. Going off of Boston Dynamics philosophy here where shits never pre scripted but it reacts. But the metronome still serves a half purpose. More so as a pacer. also as a prediction helper so it can somewhat tell "oh the foot spiked too early means somethings here" or "oh the foot spiked too late or not at all likely means there is a fall here" and fuck now I remember what breaks with pure metronome is that the foot lands early but the clock still says swing so the leg keeps shoving forward into the step means a trip. foot lands late but the clock says stance so the leg pushes on thin air so the body drops. thats why the clock is only the pacer so contact is the final say
+
 
 ## //Locked in for Mac rn
 - Blind, feels the ground through motor current
 - Early contact = plant or step over, no contact = keep reaching + shift weight
+- Event based gait, clock as pacer + prediction, contact gets the final say in action
