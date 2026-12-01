@@ -12,6 +12,9 @@ Update: Two cases tho. 1: hit something early: if its basically ground just plan
 **Q:** Metronome (fixed clock) or event-based (switch when the leg actually feels ground)? What goes wrong with the other one once the ground isnt perfectly flat?  
 **A:** Event based. Going off of Boston Dynamics philosophy here where shits never pre scripted but it reacts. But the metronome still serves a half purpose. More so as a pacer. also as a prediction helper so it can somewhat tell "oh the foot spiked too early means somethings here" or "oh the foot spiked too late or not at all likely means there is a fall here" and fuck now I remember what breaks with pure metronome is that the foot lands early but the clock still says swing so the leg keeps shoving forward into the step means a trip. foot lands late but the clock says stance so the leg pushes on thin air so the body drops. thats why the clock is only the pacer so contact is the final say
 
+**Q:** How would you estimate Energy use regardless of size, ranging from Mac all the way up to a Horse?  
+**A:** Very rough on this but it's called Cost of Transport. energy / (weight x distance). no units so you can compare anything, lower = better regardless. Cheetah 3 trots at 0.45 means every meter forward costs the same energy as lifting itself 0.45 m straight up. why I care is because of the battery. Mac 25 kg at 10 km/h with CoT 0.45 = 0.45 x 245 N x 2.78 m/s = 300 W JUST to move, so battery size and runtime come straight out of this number. Fuckle
+
 
 ## //Locked in for Mac rn
 - Blind, feels the ground through motor current
