@@ -1,0 +1,25 @@
+# 05 electronics
+
+Phase 3, the brain, buffer, kill switch and the controls for this shit. See specs/mac-v1.md. All approx.
+
+## //Q&A I gave myself based on research.
+
+**Q:** What computer runs Mac, and why?  
+**A:** Main computer could be my jetson orin nano. abt time i gave it some life. But then I remembered the Pi 4, it's not dead dead, it just needs the SD card reflashed to revive. For V1 lets run on the Pi, as its cheap and if the model were to fall the losses wouldnt be so detremental. Can't get an SSD for the Pi because prices and the hat adds to space consumption. So SD it is, read-only root and clean shutdowns so it doesn't die the same way twice. Jetson comes later if I add vision.
+
+**Q:** What if the main battery dies or the Pi freezes?  
+**A:** If anything lets add a buffer. Small battery linked to ESP32 which also could work as watchdog. It has its own small dedicated battery which is a buffer for the pi and if main battery dies it will use the small battery as buffer to shutdown safely. Needs a power-path chip so the two batteries never feed each other. And the ESP32 sits on the CAN bus so it can tell the motors to sit down without the Pi.
+
+**Q:** What does the kill switch do?  
+**A:** Yes, triangle on PS5 controller means killswitch. But the power button on the ps5 controller means safe on and off shutdown sequence and activation sequence. And I agree when disconnected by not getting a response from watchdog it will do shutdown sequence. I said ballpark 5 seconds but that's like 14 m at trot speed, way too long. More like 0.3 to 0.5 s to sit down, shutdown sequence after.
+
+**Q:** How do I drive him?  
+**A:** Typical left stick is turning and L2 is backwards R2 is forwards. Just analog it with the L2 R2, they have gradual response. And we need a gradual buildup to speed cus if i full launch from standstill itll just run full speed at standstill, causing instability. So a ramp. Sidestep can wait.
+
+
+## //Locked in for Mac rn
+- Pi 4 brain for v1, Orin Nano later
+- ESP32 watchdog with its own battery, on the CAN bus
+- Triangle = kill (sit then limp), PS button = arm and safe shutdown
+- Link lost = sit in ~0.3-0.5 s, shutdown after
+- R2/L2 analog drive, left stick turns, speed ramps up gradually
