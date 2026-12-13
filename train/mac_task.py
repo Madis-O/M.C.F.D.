@@ -103,7 +103,8 @@ class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
         )
         self.events.base_com.params["asset_cfg"].body_names = "body"
         self.events.base_external_force_torque.params["asset_cfg"].body_names = "body"
-        self.events.push_robot.params["velocity_range"] = {"x": (-0.5, 0.5), "y": (-0.5, 0.5)}
+        self.events.push_robot.params["velocity_range"] = {"x": (-1.0, 1.0), "y": (-1.0, 1.0)}   # real knocks, stable beats fast
+        self.events.push_robot.interval_range_s = (5.0, 10.0)
         self.events.reset_robot_joints.params["position_range"] = (0.9, 1.1)
 
 
