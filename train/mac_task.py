@@ -392,6 +392,29 @@ def feet_under_hips(env, asset_cfg, sensor_cfg):
     return (torch.square(dx) * _stance(env, sensor_cfg)).sum(dim=1)
 
 
+def move_gate(env, std=0.25):
+    """1 when it actually goes the commanded speed, ~0 when it doesn't.
+    without this the scratch run learned to trot on the spot: gait + clearance + air time paid more (13.1/step)
+    than actually walking (12.1/step), so it tapped in place at 0.04 m/s with a 1.4 m/s command"""
+    r = env.scene["robot"].data
+    err = torch.sum(torch.square(env.command_manager.get_command("base_velocity")[:, :2] - r.root_lin_vel_b.torch[:, :2]), dim=1)
+    return torch.exp(-err / std)
+
+
+class MovingGait(spot_mdp.GaitReward):
+    def __call__(self, env, gate_std, std, max_err, velocity_threshold, synced_feet_pair_names, asset_cfg, sensor_cfg):
+        r = super().__call__(env, std, max_err, velocity_threshold, synced_feet_pair_names, asset_cfg, sensor_cfg)
+        return r * move_gate(env, gate_std)
+
+
+def moving_air_time(env, gate_std, mode_time, velocity_threshold, asset_cfg, sensor_cfg):
+    return spot_mdp.air_time_reward(env, asset_cfg, sensor_cfg, mode_time, velocity_threshold) * move_gate(env, gate_std)
+
+
+def moving_clearance(env, gate_std, asset_cfg):
+    return foot_clearance(env, asset_cfg) * move_gate(env, gate_std)
+
+
 @configclass
 class MacSpotEnvCfg(MacRoughEnvCfg):
     """rough terrain with the Spot RL recipe (isaaclab contrib spot, BD/AI Institute): mostly positive rewards,
@@ -404,18 +427,19 @@ class MacSpotEnvCfg(MacRoughEnvCfg):
         feet_body = SceneEntityCfg("robot", body_names=names, preserve_order=True)
         robot = SceneEntityCfg("robot")
         R = self.rewards
+        GATE = 0.25   # gait terms only pay while it moves like it's told (see move_gate)
         # task: tracking, Spot weights
         R.track_lin_vel_xy_exp.weight = 5.0
         R.track_ang_vel_z_exp.weight = 5.0
         # gait: the shape of the walk
         R.feet_air_time = None
-        R.air_time = RewTerm(func=spot_mdp.air_time_reward, weight=5.0,
-                             params={"mode_time": 0.3, "velocity_threshold": 0.5, "asset_cfg": robot, "sensor_cfg": feet})
-        R.gait = RewTerm(func=spot_mdp.GaitReward, weight=10.0,
-                         params={"std": 0.1, "max_err": 0.2, "velocity_threshold": 0.5,
+        R.air_time = RewTerm(func=moving_air_time, weight=5.0,
+                             params={"gate_std": GATE, "mode_time": 0.3, "velocity_threshold": 0.5, "asset_cfg": robot, "sensor_cfg": feet})
+        R.gait = RewTerm(func=MovingGait, weight=10.0,
+                         params={"gate_std": GATE, "std": 0.1, "max_err": 0.2, "velocity_threshold": 0.5,
                                  "synced_feet_pair_names": (("FL_shin", "RR_shin"), ("FR_shin", "RL_shin")),
                                  "asset_cfg": robot, "sensor_cfg": feet})
-        R.clearance = RewTerm(func=foot_clearance, weight=2.0, params={"asset_cfg": feet_body})   # 0.5 (Spot) left the back feet at 2 cm, 5.8 steps/s shuffle
+        R.clearance = RewTerm(func=moving_clearance, weight=2.0, params={"gate_std": GATE, "asset_cfg": feet_body})   # 0.5 (Spot) left the back feet at 2 cm, 5.8 steps/s shuffle
         # manners
         R.action_rate_l2 = None
         R.smooth = RewTerm(func=spot_mdp.action_smoothness_penalty, weight=-1.0)
