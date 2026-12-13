@@ -22,6 +22,10 @@ Not reinventing the wheel. Nobody compiles their own kernel, Linux is layered, s
 - Goal: 10 km/h trot
 - Old BD look: guts visible, stealthy silhouette, but it whirs and whines. No silencing foam.
 
+## Gen
+
+Structural parts by topology optimisation, my own SIMP solver (PCG + AMG) in `gen/`. Body frame, thigh, shin, ab/ad bracket, smooth STLs in `gen/out/`. Knee is a 4-bar pushrod, see `gen/linkage.py`.
+
 ## Status
 
-Seed. Nothing but notes yet.
+Seed. Notes, a MuJoCo sim and the first generated parts.
