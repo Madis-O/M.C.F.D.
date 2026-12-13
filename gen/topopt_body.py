@@ -2,7 +2,7 @@
 topopt_body.py: generative design for Mac's body frame. Just the problem setup now, the solver lives in topopt.py / fem3d.py.
 Fill a box with metal, push the four hip loads through it, delete whatever isn't carrying anything.
 Half model (y >= 0), the other half is a mirror.
-usage: python gen/topopt_body.py [nx] [mass_kg] [iters]
+usage: python gen/topopt_body.py [nx] [mass_kg] [iters] [out name]
 out:   gen/out/body.npz  (density, h, origin, displacement)
 """
 import sys
@@ -14,6 +14,7 @@ import topopt
 NX = int(sys.argv[1]) if len(sys.argv) > 1 else 192
 MASS = float(sys.argv[2]) if len(sys.argv) > 2 else 4.3     # kg full frame, budget frame 3.0 + cage 1.5 = 4.5, keep a bit for smoothing
 ITERS = int(sys.argv[3]) if len(sys.argv) > 3 else 120
+NAME = sys.argv[4] if len(sys.argv) > 4 else "body"       # body_v2 etc, so a rerun never eats the last good one
 
 # --- design space, m. x along the body, y across (half), z up ---
 LX, LY, LZ = 0.60, 0.10, 0.125
@@ -80,5 +81,5 @@ rho, U = topopt.run(g, f, fixed, solid, void, volfrac, rmin=RMIN, iters=ITERS, t
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 os.makedirs(out, exist_ok=True)
-np.savez_compressed(os.path.join(out, "body.npz"), rho=rho.reshape(NX, NY, NZ), h=h, origin=g.o, U=U, mirror_y=True)
+np.savez_compressed(os.path.join(out, f"{NAME}.npz"), rho=rho.reshape(NX, NY, NZ), h=h, origin=g.o, U=U, mirror_y=True)
 print(f"solid voxels give {2*(rho > 0.5).sum()*h**3*RHO_MAT:.2f} kg for the frame (budget 4.5 kg)")

@@ -1,5 +1,5 @@
 #topopt_thigh.py  Generative thigh, problem setup only
-# Thigh frame: hip axis along y at the origin, knee at z = -0.25, x forward, +y = motor side. Hip flange bolts to the motor, twin knee seats, slot down the middle for the 4-bar rod. usage: python gen/topopt_thigh.py [h_mm] [mass_kg] [iters] [skip cases, comma list or none]
+# Thigh frame: hip axis along y at the origin, knee at z = -0.25, x forward, +y = motor side. Hip flange bolts to the motor, twin knee seats, slot down the middle for the 4-bar rod. usage: python gen/topopt_thigh.py [h_mm] [mass_kg] [iters] [skip cases, comma list or none] [knock|-] [out name]
 import os
 import sys
 import numpy as np
@@ -84,12 +84,15 @@ if __name__ == "__main__":
     MASS = float(sys.argv[2]) if len(sys.argv) > 2 else 0.30    # kg, sim had 0.25 as a guess
     ITERS = int(sys.argv[3]) if len(sys.argv) > 3 else 120
     SKIP = () if len(sys.argv) > 4 and sys.argv[4] == "none" else tuple(sys.argv[4].split(",")) if len(sys.argv) > 4 else ("brake", "push")
-    g, f, fixed, solid, void, names = setup(H, SKIP)
+    KNOCK = len(sys.argv) > 5 and sys.argv[5] == "knock"
+    NAME = sys.argv[6] if len(sys.argv) > 6 else "thigh"    # thigh_v2 etc, never eat the last good one
+    g, f, fixed, solid, void, names = setup(H, SKIP, KNOCK)
+    print(f"optimising for: {', '.join(names)}")
     volfrac = MASS / (g.nel * H ** 3 * RHO_MAT)
     print(f"target {MASS} kg -> volfrac {volfrac:.4f}")
     rho, U = topopt.run(g, f, fixed, solid, void, volfrac, rmin=max(1.5, 0.005 / H), iters=ITERS, tag="thigh")
 
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
     os.makedirs(out, exist_ok=True)
-    np.savez_compressed(os.path.join(out, "thigh.npz"), rho=rho.reshape(g.nx, g.ny, g.nz), h=H, origin=g.o, U=U, mirror_y=False)
+    np.savez_compressed(os.path.join(out, f"{NAME}.npz"), rho=rho.reshape(g.nx, g.ny, g.nz), h=H, origin=g.o, U=U, mirror_y=False)
     print(f"solid voxels give {(rho > 0.5).sum()*H**3*RHO_MAT:.3f} kg")
