@@ -29,6 +29,8 @@ def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.9):
     if not isinstance(env_ids, slice) and len(env_ids) == 0:   # first reset hands over a slice for everyone
         return V_START
     rng = env.command_manager.get_term("base_velocity").cfg.ranges
+    if env.common_step_counter % int(env.max_episode_length) != 0:
+        return rng.lin_vel_x[1]   # judge once per episode length, not on every lucky little reset batch. it ratcheted on noise before
     w = env.reward_manager.get_term_cfg(term).weight
     done = env.reward_manager._episode_sums[term][env_ids].mean() / env.max_episode_length_s
     if done > good * w:

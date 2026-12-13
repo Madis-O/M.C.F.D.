@@ -1,6 +1,6 @@
 #run.py  Capped Mac training run
 # Isaac Lab's normal rsl_rl training with three kill switches: wall clock cap, NaN in obs/reward, GPU above 87 C for 2 min. Checkpoints land in train/logs.
-# usage (from MCFD/train): uv run --project ../../IsaacLab --extra importers python run.py [max_iterations] [num_envs] [cap_hours] [stop_at HH:MM]
+# usage (from MCFD/train): uv run --project ../../IsaacLab --extra importers python run.py [max_iterations] [num_envs] [cap_hours] [stop_at HH:MM] [resume .pt]
 import os
 import sys
 import time
@@ -14,6 +14,7 @@ ITERS = sys.argv[1] if len(sys.argv) > 1 else "3000"
 ENVS = sys.argv[2] if len(sys.argv) > 2 else "4096"
 CAP_H = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0
 STOP_AT = sys.argv[4] if len(sys.argv) > 4 else "09:50"
+RESUME = sys.argv[5] if len(sys.argv) > 5 else None
 TEMP_MAX, TEMP_SECS = 87, 120
 NAN_EVERY = 50                       # env steps between NaN checks, every step would stall the GPU
 TEMP_LOG = os.path.join(HERE, "logs", "gpu_temp.log")
@@ -75,5 +76,7 @@ ManagerBasedRLEnv.step = _checked_step  # noqa: E305
 threading.Thread(target=clock, daemon=True).start()
 threading.Thread(target=gpu_watch, daemon=True).start()
 args = ["--rl_library", "rsl_rl", "--task", "Mac-Velocity-Flat", "--max_iterations", ITERS, "--num_envs", ENVS, "--seed", "1"]
+if RESUME:
+    args += ["--checkpoint", os.path.abspath(RESUME)]
 sys.argv = [sys.argv[0]] + args   # hydra peeks at argv, make it look like the normal cli
 sys.exit(run_train_cli(args))
