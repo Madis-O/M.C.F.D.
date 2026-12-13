@@ -384,7 +384,7 @@ class MacSpotEnvCfg(MacRoughEnvCfg):
                          params={"std": 0.1, "max_err": 0.2, "velocity_threshold": 0.5,
                                  "synced_feet_pair_names": (("FL_shin", "RR_shin"), ("FR_shin", "RL_shin")),
                                  "asset_cfg": robot, "sensor_cfg": feet})
-        R.clearance = RewTerm(func=foot_clearance, weight=0.5, params={"asset_cfg": feet_body})   # the dragging back feet
+        R.clearance = RewTerm(func=foot_clearance, weight=2.0, params={"asset_cfg": feet_body})   # 0.5 (Spot) left the back feet at 2 cm, 5.8 steps/s shuffle
         # manners
         R.action_rate_l2 = None
         R.smooth = RewTerm(func=spot_mdp.action_smoothness_penalty, weight=-1.0)
