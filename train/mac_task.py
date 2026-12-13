@@ -75,7 +75,12 @@ class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.actions.joint_pos.scale = 0.25
         # commands: forward first, curriculum stretches it
         r = self.commands.base_velocity.ranges
-        r.lin_vel_x, r.lin_vel_y, r.ang_vel_z = (-1.0, V_START), (-0.5, 0.5), (-1.0, 1.0)
+        r.lin_vel_x, r.lin_vel_y, r.ang_vel_z = (-1.5, V_START), (-1.0, 1.0), (-2.0, 2.0)   # not a drag racer: crab, reverse, spin
+        cmd = self.commands.base_velocity
+        cmd.rel_heading_envs = 0.5        # half chase a heading (turn around), half get a raw yaw rate (spin on the spot)
+        cmd.rel_standing_envs = 0.1       # and some just have to stand still nicely
+        cmd.resampling_time_range = (4.0, 8.0)   # change of plan a few times per episode, so it learns the transitions too
+        self.rewards.track_ang_vel_z_exp.weight = 1.0   # turning counts as much as going forward now
         self.curriculum.speed = CurrTerm(func=speed_levels)
         # rewards
         self.rewards.flat_orientation_l2.weight = -2.5
