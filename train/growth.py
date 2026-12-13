@@ -1,5 +1,5 @@
 #growth.py  One mp4 of Mac learning: same course for several checkpoints, back to back
-# Each checkpoint: stand, 5 km/h, 10 km/h, then a sideways shove. Plain MuJoCo, labels burnt in, ffmpeg from MCFD's .venv (imageio-ffmpeg).
+# Each checkpoint: stand, 5 km/h, 10 km/h, shove, crab, reverse, spin. Plain MuJoCo, labels burnt in, ffmpeg from MCFD's .venv (imageio-ffmpeg).
 # run AFTER training, not during. usage (from MCFD/train): uv run --project ../../IsaacLab --extra importers python growth.py out.mp4 label=model.pt [label=model.pt ...]
 import os
 import sys
@@ -15,7 +15,8 @@ sys.path.insert(0, HERE)
 from play_mj import policy, JOINTS, mac  # noqa: E402
 
 FPS, W, H = 30, 960, 540
-COURSE = [(0.0, 2.0), (1.4, 3.0), (2.8, 4.0)]     # (m/s, seconds)
+COURSE = [((0, 0, 0), 2.0, "stand"), ((1.4, 0, 0), 3.0, "walk"), ((2.8, 0, 0), 4.0, "run"), ((0, 0.8, 0), 3.0, "crab"),
+          ((-1.0, 0, 0), 3.0, "reverse"), ((0, 0, 1.5), 3.0, "spin")]   # (vx, vy, yaw rate), seconds, name
 SHOVE_AT, SHOVE = 7.5, 1.0                        # s, m/s sideways
 DECIM = 20
 FFMPEG = glob.glob(os.path.join(HERE, "..", ".venv", "Lib", "site-packages", "imageio_ffmpeg", "binaries", "ffmpeg*.exe"))
@@ -44,22 +45,22 @@ def clip(label, ck, frame_dir, n0):
     cam.type, cam.trackbodyid, cam.distance, cam.azimuth, cam.elevation = mujoco.mjtCamera.mjCAMERA_TRACKING, body, 2.4, 135, -15
     big, small = font(34), font(22)
     last, q_des, n, fell, shoved = np.zeros(12), q0.copy(), n0, None, False
-    total = sum(s for _, s in COURSE)
+    total = sum(s for _, s, _ in COURSE)
     every = int(round(1 / (FPS * m.opt.timestep)))
     for i in range(int(total / m.opt.timestep)):
         t = i * m.opt.timestep
-        acc, v_cmd = 0.0, COURSE[-1][0]
-        for v, s in COURSE:
+        acc, (v_cmd, _, name) = 0.0, COURSE[-1]
+        for c, s, nm in COURSE:
             acc += s
             if t < acc:
-                v_cmd = v
+                v_cmd, name = c, nm
                 break
         R = d.xmat[body].reshape(3, 3)
         g = R.T @ [0, 0, -1.0]
         if fell is None and g[2] > -0.7:
             fell = t
         if i % DECIM == 0:
-            obs = np.concatenate([d.qvel[3:6], g, [v_cmd, 0, 0], d.qpos[qa] - q0, d.qvel[da], last])
+            obs = np.concatenate([d.qvel[3:6], g, list(v_cmd), d.qpos[qa] - q0, d.qvel[da], last])
             last = np.clip(act(obs), -100, 100)
             q_des = q0 + 0.25 * last
         if not shoved and t >= SHOVE_AT:
@@ -74,11 +75,13 @@ def clip(label, ck, frame_dir, n0):
             img = Image.fromarray(ren.render())
             dr = ImageDraw.Draw(img)
             dr.text((20, 15), label, font=big, fill=(255, 255, 255))
-            dr.text((20, 58), f"cmd {v_cmd * 3.6:4.1f} km/h   actual {d.qvel[0] * 3.6:4.1f} km/h", font=small, fill=(230, 230, 230))
+            vb = R.T @ d.qvel[:3]                          # body frame, that's what the command means
+            dr.text((20, 58), f"{name}: cmd fwd {v_cmd[0]:+.1f} side {v_cmd[1]:+.1f} m/s turn {v_cmd[2]:+.1f} rad/s", font=small, fill=(230, 230, 230))
+            dr.text((20, 84), f"actual fwd {vb[0]:+.1f} side {vb[1]:+.1f} m/s turn {d.qvel[5]:+.1f} rad/s", font=small, fill=(200, 200, 200))
             if SHOVE_AT <= t < SHOVE_AT + 0.8:
-                dr.text((20, 88), "SHOVE 1 m/s sideways", font=small, fill=(255, 120, 80))
+                dr.text((20, 112), "SHOVE 1 m/s sideways", font=small, fill=(255, 120, 80))
             if fell is not None:
-                dr.text((20, 88), f"FELL at {fell:.1f} s", font=small, fill=(255, 80, 80))
+                dr.text((20, 112), f"FELL at {fell:.1f} s", font=small, fill=(255, 80, 80))
             img.save(os.path.join(frame_dir, f"{n:06d}.png"))
             n += 1
     print(f"  {label}: {'fell at %.1f s' % fell if fell is not None else 'stayed up'}", flush=True)

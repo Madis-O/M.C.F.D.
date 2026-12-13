@@ -36,7 +36,7 @@ def episode(act, rng):
     q0 = np.array([0.0 if j.endswith("ab") else hip if j.endswith("hip") else knee for j in JOINTS])
     body = m.body("body").id
     last, hist = np.zeros(12), [q0.copy()] * (lag + 1)
-    cmd = np.array([rng.uniform(0, V_TOP), rng.uniform(-0.3, 0.3), rng.uniform(-0.5, 0.5)])
+    cmd = np.array([rng.uniform(-1.5, V_TOP), rng.uniform(-1.0, 1.0), rng.uniform(-2.0, 2.0)])   # same spread as training now
     if "side" in CLEAN:
         cmd[1:] = 0
     next_push = rng.uniform(2, 5)
