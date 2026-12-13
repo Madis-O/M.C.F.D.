@@ -3,6 +3,8 @@ mac.py: builds Mac's MuJoCo model (MJCF) from a handful of numbers.
 Everything is approx, V1 is paper. Change a number here, rerun, see what breaks.
 """
 import math
+import os
+import json
 import numpy as np
 import mujoco
 
@@ -26,6 +28,15 @@ PARTS = [
     ("cage",        1.5, ( 0.00, 0.00,  0.085), (0.28, 0.10, 0.010)),   # roll cage / crash bars
     ("margin",      5.1, ( 0.00, 0.00,  0.000), (0.05, 0.05, 0.020)),
 ]
+# --- generative parts (gen/to_sim.py -> gen_parts.json). False = the old guessed masses above ---
+USE_GEN = True
+GEN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_parts.json"))) if USE_GEN else None
+ROD_M, ROD_X = 0.076, 0.04   # 4-bar rod, 12 mm solid AlSi10Mg x 250 mm, rides parallel to the thigh so its mass goes there
+if GEN:  # topopt frame replaces frame + cage, legs get the real parts
+    PARTS = [p for p in PARTS if p[0] not in ("frame", "cage")]
+    BODY_MASS = sum(p[1] for p in PARTS) + GEN["body"]["mass"]
+    THIGH_M, SHIN_M = GEN["thigh_L"]["mass"] + ROD_M, GEN["shin_L"]["mass"]
+
 AB_OFFSET = 0.06          # sideways offset ab/ad to hip plane
 TAU_MAX = 60.0            # Nm peak at the joint (6:1 * ~10 Nm at the motor)
 W_MAX = 30.0              # rad/s joint no-load speed. spec motor (570 rpm at 6:1) is ~9.9, V1 all-out is ~30
@@ -46,24 +57,37 @@ def hip_height(ext=EXT):
     return ext * (THIGH + SHIN)
 
 
+def gen_geom(key, leg=""):
+    """box with the same mass + inertia as a topopt part, no collisions, just mass"""
+    if not GEN:
+        return ""
+    g = GEN[key]
+    f = lambda v: " ".join(f"{x:.6g}" for x in v)
+    return (f'\n      <geom name="{leg}{key}" type="box" pos="{f(g["pos"])}" quat="{f(g["quat"])}" size="{f(g["size"])}" '
+            f'mass="{g["mass"]:.6g}" rgba="0.8 0.6 0.3 0.5" contype="0" conaffinity="0"/>')
+
+
 def mjcf(ext=EXT, drop=0.0):
     hip, knee = stand_angles(ext)
     z0 = hip_height(ext) + 0.02 + drop  # 2 cm for the foot sphere
     parts = "".join(
         f'\n      <geom name="{n}" type="box" pos="{p[0]} {p[1]} {p[2]}" size="{s[0]} {s[1]} {s[2]}" mass="{kg}" rgba="0.45 0.45 0.5 1" contype="0" conaffinity="0"/>'
-        for n, kg, p, s in PARTS)
+        for n, kg, p, s in PARTS) + gen_geom("body")
     legs, acts = "", ""
     for n, sx, sy in LEGS:
+        side = "L" if sy > 0 else "R"
+        link_m = (0.0001, 0.0001) if GEN else (THIGH_M, SHIN_M)   # with GEN the capsules are just collision, mass sits in the gen boxes
+        rod = f'\n          <geom type="capsule" fromto="{ROD_X} 0 0 {ROD_X} 0 {-THIGH}" size="0.006" mass="{ROD_M}" contype="0" conaffinity="0"/>' if GEN else ""
         legs += f"""
       <body name="{n}_ab" pos="{sx*HIP_X} {sy*HIP_Y} 0">
         <joint name="{n}_ab" type="hinge" axis="1 0 0" range="-0.6 0.6" armature="{ARMATURE}" damping="0.05"/>
-        <geom type="capsule" fromto="0 0 0 0 {sy*AB_OFFSET} 0" size="0.03" mass="0.0001"/>
+        <geom type="capsule" fromto="0 0 0 0 {sy*AB_OFFSET} 0" size="0.03" mass="0.0001"/>{gen_geom("abad_" + side, n + "_")}
         <body name="{n}_thigh" pos="0 {sy*AB_OFFSET} 0">
           <joint name="{n}_hip" type="hinge" axis="0 1 0" range="-1.8 1.8" armature="{ARMATURE}" damping="0.05"/>
-          <geom type="capsule" fromto="0 0 0 0 0 {-THIGH}" size="0.025" mass="{THIGH_M}"/>
+          <geom type="capsule" fromto="0 0 0 0 0 {-THIGH}" size="0.025" mass="{link_m[0]}"/>{gen_geom("thigh_" + side, n + "_")}{rod}
           <body name="{n}_shin" pos="0 0 {-THIGH}">
             <joint name="{n}_knee" type="hinge" axis="0 1 0" range="-2.6 0.0" armature="{ARMATURE}" damping="0.05"/>
-            <geom type="capsule" fromto="0 0 0 0 0 {-SHIN}" size="0.02" mass="{SHIN_M}"/>
+            <geom type="capsule" fromto="0 0 0 0 0 {-SHIN}" size="0.02" mass="{link_m[1]}"/>{gen_geom("shin_" + side, n + "_")}
             <geom name="{n}_foot" type="sphere" pos="0 0 {-SHIN}" size="0.02" mass="{FOOT_M}" friction="1.0 0.005 0.0001"/>
           </body>
         </body>
@@ -132,5 +156,5 @@ def report(m=None):
     """body centre of mass + inertia, to see what the layout does"""
     m = m or load()[0]
     b = m.body("body").id
-    print(f"body {m.body_mass[b]:.1f} kg (parts sum {sum(p[1] for p in PARTS):.1f}), "
+    print(f"body {m.body_mass[b]:.2f} kg (BODY_MASS {BODY_MASS:.2f}), legs thigh {THIGH_M:.3f} shin {SHIN_M:.3f} kg, total {sum(m.body_mass):.2f} kg, "
           f"CoM offset {np.round(m.body_ipos[b]*100, 1)} cm, inertia {np.round(m.body_inertia[b], 3)} kg m^2")
