@@ -1,0 +1,79 @@
+#run.py  Capped Mac training run
+# Isaac Lab's normal rsl_rl training with three kill switches: wall clock cap, NaN in obs/reward, GPU above 87 C for 2 min. Checkpoints land in train/logs.
+# usage (from MCFD/train): uv run --project ../../IsaacLab --extra importers python run.py [max_iterations] [num_envs] [cap_hours] [stop_at HH:MM]
+import os
+import sys
+import time
+import datetime
+import threading
+import subprocess
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+ITERS = sys.argv[1] if len(sys.argv) > 1 else "3000"
+ENVS = sys.argv[2] if len(sys.argv) > 2 else "4096"
+CAP_H = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0
+STOP_AT = sys.argv[4] if len(sys.argv) > 4 else "09:50"
+TEMP_MAX, TEMP_SECS = 87, 120
+NAN_EVERY = 50                       # env steps between NaN checks, every step would stall the GPU
+TEMP_LOG = os.path.join(HERE, "logs", "gpu_temp.log")
+
+
+def die(why):
+    print(f"\n!!!!! STOPPING: {why} !!!!!\n", flush=True)
+    os._exit(2)                      # hard stop, last checkpoint on disk is what you get
+
+
+def clock():
+    now = datetime.datetime.now()
+    hh, mm = map(int, STOP_AT.split(":"))
+    stop = now.replace(hour=hh, minute=mm, second=0)
+    if stop < now:
+        stop += datetime.timedelta(days=1)
+    left = min(CAP_H * 3600, (stop - now).total_seconds())
+    print(f"[run] wall clock cap {left/3600:.2f} h (cap {CAP_H} h or {STOP_AT}, whichever first)", flush=True)
+    time.sleep(left)
+    die(f"time cap hit after {left/3600:.2f} h")
+
+
+def gpu_watch():
+    hot_since = None
+    os.makedirs(os.path.dirname(TEMP_LOG), exist_ok=True)
+    last_log = 0
+    while True:
+        try:
+            t = float(subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader"],
+                                   capture_output=True, text=True, timeout=20).stdout.strip().splitlines()[0])
+        except Exception as e:      # can't read the temp = can't guarantee the 87 C rule, so stop
+            die(f"nvidia-smi failed: {e}")
+        now = time.time()
+        if now - last_log > 60:
+            with open(TEMP_LOG, "a") as f:
+                f.write(f"{datetime.datetime.now():%H:%M:%S} {t}\n")
+            last_log = now
+        hot_since = (hot_since or now) if t > TEMP_MAX else None
+        if hot_since and now - hot_since >= TEMP_SECS:
+            die(f"GPU at {t} C, above {TEMP_MAX} C for {TEMP_SECS} s")
+        time.sleep(10)
+
+
+import torch  # noqa: E402
+import mac_task  # noqa: E402,F401  registers Mac-Velocity-Flat
+from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
+from isaaclab_rl.entrypoints import run_train_cli  # noqa: E402
+
+_step = ManagerBasedRLEnv.step
+_n = [0]
+def _checked_step(self, action):  # noqa: E302
+    out = _step(self, action)
+    _n[0] += 1
+    if _n[0] % NAN_EVERY == 0 and not (torch.isfinite(out[1]).all() and torch.isfinite(out[0]["policy"]).all()):
+        die(f"NaN in obs/reward at env step {_n[0]}")
+    return out
+ManagerBasedRLEnv.step = _checked_step  # noqa: E305
+
+threading.Thread(target=clock, daemon=True).start()
+threading.Thread(target=gpu_watch, daemon=True).start()
+args = ["--rl_library", "rsl_rl", "--task", "Mac-Velocity-Flat", "--max_iterations", ITERS, "--num_envs", ENVS, "--seed", "1"]
+sys.argv = [sys.argv[0]] + args   # hydra peeks at argv, make it look like the normal cli
+sys.exit(run_train_cli(args))
