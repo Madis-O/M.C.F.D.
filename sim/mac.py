@@ -29,7 +29,7 @@ PARTS = [
     ("margin",      5.1, ( 0.00, 0.00,  0.000), (0.05, 0.05, 0.020)),
 ]
 # --- generative parts (gen/to_sim.py -> gen_parts.json). False = the old guessed masses above ---
-USE_GEN = True
+USE_GEN = os.environ.get("MAC_GEN", "1") != "0"   # MAC_GEN=0 to compare against the old guesses
 GEN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_parts.json"))) if USE_GEN else None
 ROD_M, ROD_X = 0.076, 0.04   # 4-bar rod, 12 mm solid AlSi10Mg x 250 mm, rides parallel to the thigh so its mass goes there
 if GEN:  # topopt frame replaces frame + cage, legs get the real parts
