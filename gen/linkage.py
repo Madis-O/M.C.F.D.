@@ -75,9 +75,10 @@ def check():
 
 F_DESIGN = 1100.0   # N at the foot, 3x the ~370 N spec peak
 MU = 0.3            # fore-aft / sideways share of the vertical load
+KNOCK = 0.5 * F_DESIGN   # N sideways at the foot, recheck only
 
 
-def load_cases():
+def load_cases(knock=False):
     """structural cases for thigh + shin. each: name, knee angle q, in-plane foot force in the THIGH frame (x, z), sideways force y.
     crouch is sized off 3x the knee cap instead of the foot load, that's where the rod hits its worst angle"""
     cases = []
@@ -91,6 +92,9 @@ def load_cases():
     qh = -q / 2
     arm = L_SHIN * math.sin(-q / 2)
     cases.append(("crouch", q, rot(-qh, np.array([0.0, 3 * TAU_CAP / arm])), 0.0))
+    if knock:                                       # leg whacked from the side mid-stance, no vertical. my guess at half the design load
+        qh, q = thigh_pose_from_foot(0.0, -0.39)
+        cases.append(("knock", q, np.zeros(2), KNOCK))
     return cases
 
 
