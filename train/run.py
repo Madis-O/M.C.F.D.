@@ -16,6 +16,7 @@ CAP_H = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0
 STOP_AT = sys.argv[4] if len(sys.argv) > 4 else "09:50"
 RESUME = sys.argv[5] if len(sys.argv) > 5 else None
 TEMP_MAX, TEMP_SECS = 87, 120
+REW_MAX = 50.0                       # per-step reward beyond this = broken sim, see _checked_step
 NAN_EVERY = 50                       # env steps between NaN checks, every step would stall the GPU
 TEMP_LOG = os.path.join(HERE, "logs", "gpu_temp.log")
 
@@ -70,11 +71,13 @@ def _checked_step(self, action):  # noqa: E302
     out = _step(self, action)
     _n[0] += 1
     rew = out[1]
-    bad = ~torch.isfinite(rew)
+    # junk = NaN/inf, or huge-but-finite from a sim going haywire. normal steps are ~0.05, a fall is -4.
+    # sprint run 1 died from one 1e17 step: value loss exploded, then the policy went NaN (std < 0 crash)
+    bad = ~torch.isfinite(rew) | (rew.abs() > REW_MAX)
     if bad.any():
-        # a sim that blew up this step: blew_up() already reset it, only its reward for this one step is junk. zero it, count it
+        # blew_up() resets that env, only its reward for this one step is junk. zero it, count it
         _bad[0] += int(bad.sum())
-        rew.nan_to_num_(0.0, 0.0, 0.0)
+        rew.masked_fill_(bad, 0.0)
         print(f"[run] {int(bad.sum())} env(s) blew up at env step {_n[0]}, total {_bad[0]}", flush=True)
     _bad[1] += rew.numel()
     if _bad[0] > 100 and _bad[0] > 1e-4 * _bad[1]:
