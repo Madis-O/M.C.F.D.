@@ -1,5 +1,5 @@
 #mac_actuator.py  Mac's motor in Isaac Lab
-# PD like mac.drive, then the same torque-speed squeeze: full torque at standstill, zero at W_MAX, only when pushing along its own motion. Plus 0-20 ms latency and a strength roll per env.
+# PD like mac.drive, then the same back-EMF limit: full torque at standstill, pushing torque gone at W_MAX, forced braking past it. Plus 0-20 ms latency and a strength roll per env.
 import torch
 import warp as wp
 from isaaclab.actuators import DelayedPDActuator, DelayedPDActuatorCfg
@@ -25,12 +25,12 @@ class MacMotor(DelayedPDActuator):
             self.strength[idx] = roll[idx]
 
     def _clip_effort(self, effort, joint_vel):
-        # mac.drive: lim = TAU_MAX * clip(1 - |w| / W_MAX, 0, 1) where tau * w > 0, else TAU_MAX
-        cap = self.actuator_effort_limit
-        line = cap * torch.clamp(1 - joint_vel.abs() / self.actuator_velocity_limit, 0, 1)
-        lim = torch.where(effort * joint_vel > 0, line, cap)
-        lim = torch.minimum(lim * self.strength, lim)     # weaker motor yes, stronger than the real one no
-        self.applied_effort = torch.clamp(effort, -lim, lim)
+        # same as mac.drive: voltage limit with back-EMF. past no-load speed the upper bound goes negative = forced braking
+        cap = self.actuator_effort_limit * self.strength.clamp(max=1.0)   # weaker motor yes, stronger than the real one no
+        r = joint_vel / self.actuator_velocity_limit
+        hi = torch.clamp(cap * (1 - r), -cap, cap)
+        lo = torch.clamp(cap * (-1 - r), -cap, cap)
+        self.applied_effort = torch.clamp(effort, lo, hi)
         return self.applied_effort
 
 

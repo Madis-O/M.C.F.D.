@@ -141,16 +141,18 @@ _cache = {}
 
 
 def drive(m, d, q_des):
-    """PD on every joint, then squeeze the torque through the motor's torque-speed line.
-    full torque at standstill, zero at W_MAX, only when the motor is pushing along its own motion."""
+    """PD on every joint, then squeeze the torque through the motor's voltage limit (back-EMF).
+    full torque at standstill, pushing torque falls to zero at W_MAX, and past W_MAX the back-EMF beats the supply
+    so it HAS to brake. stall torque taken as TAU_MAX."""
     if id(m) not in _cache:
         jid = m.actuator_trnid[:, 0]
         _cache[id(m)] = (m.jnt_qposadr[jid], m.jnt_dofadr[jid])
     qa, da = _cache[id(m)]
     q, w = d.qpos[qa], d.qvel[da]
     tau = KP * (np.asarray(q_des) - q) - KD * w
-    lim = np.where(tau * w > 0, TAU_MAX * np.clip(1 - np.abs(w) / W_MAX, 0, 1), TAU_MAX)
-    d.ctrl[:] = np.clip(tau, -lim, lim)
+    hi = np.clip(TAU_MAX * (1 - w / W_MAX), -TAU_MAX, TAU_MAX)    # full +V on the windings
+    lo = np.clip(TAU_MAX * (-1 - w / W_MAX), -TAU_MAX, TAU_MAX)   # full -V
+    d.ctrl[:] = np.clip(tau, lo, hi)
 
 
 def report(m=None):
