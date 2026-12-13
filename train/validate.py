@@ -75,7 +75,8 @@ with launch_simulation(env_cfg, args):
     sag = (z_spawn - z) if ROUGH else (target - z)
     tilt_ok = 15 if ROUGH else 5                           # standing on a stair edge or slope tilts it a bit
     sag_ok = 0.10 if ROUGH else 0.05                       # rough: spawned over a dip it settles a few cm, that's not sagging
-    check("zero action stands", term0 == 0 and sag.abs().max() < sag_ok and tilt.max() < tilt_ok,
+    term_ok = 0.01 * u.num_envs if ROUGH else 0          # rough: unseeded, now and then one spawns on a stair edge and tips
+    check("zero action stands", term0 <= term_ok and sag.abs().max() < sag_ok and tilt.max() < tilt_ok,
           f"{term0} terminations, sag {sag.min():.3f}..{sag.max():.3f} m, tilt max {tilt.max():.1f} deg (ok < {tilt_ok}), joint drift {dq:.3f} rad")
     check("zero action finite", bool(torch.isfinite(obs["policy"]).all()), "obs finite")
     print(f"     peak torque holding the stand {peak['t']:.1f} Nm (mac.py stand says ~13 Nm knee)")

@@ -253,6 +253,12 @@ def trot_sync(env, sensor_cfg, command_name="base_velocity"):
     return ok.float() * clean_fade(env, command_name)
 
 
+def foot_held_up(env, sensor_cfg, max_air=0.5):
+    """seconds past max_air that any foot hangs in the air. clean run 1 parked a front leg up like a salute: one less foot to slip"""
+    air = env.scene.sensors[sensor_cfg.name].data.current_air_time.torch[:, sensor_cfg.body_ids]
+    return (air - max_air).clamp(min=0).sum(dim=1)
+
+
 @configclass
 class MacCleanEnvCfg(MacRoughEnvCfg):
     """rough terrain + Spot-ish manners: diagonal trot, even steps, no foot slip, calm body, legs under it"""
@@ -266,6 +272,7 @@ class MacCleanEnvCfg(MacRoughEnvCfg):
                               params={"command_name": "base_velocity", "sensor_cfg": feet})
         R.feet_slide = RewTerm(func=mdp.feet_slide, weight=-0.1,
                                params={"sensor_cfg": feet, "asset_cfg": SceneEntityCfg("robot", body_names=feet.body_names, preserve_order=True)})
+        R.no_salute = RewTerm(func=foot_held_up, weight=-2.0, params={"sensor_cfg": feet})
         R.legs_under = RewTerm(func=mdp.joint_deviation_l1, weight=-0.1,
                                params={"asset_cfg": SceneEntityCfg("robot", joint_names=".*_ab")})
         R.feet_air_time.params["threshold"] = 0.15    # a bit longer, proper steps instead of tapping
