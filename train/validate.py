@@ -84,6 +84,24 @@ with launch_simulation(env_cfg, args):
     feet = SceneEntityCfg("robot", body_names=["FL_shin", "RR_shin", "FR_shin", "RL_shin"], preserve_order=True)
     feet.resolve(u.scene)
     sole = mac_task.foot_state(u, feet)[0][..., 2] - mac_task.FOOT_R
+    if "height" in u.reward_manager.active_terms:   # spot task: posture terms should be ~0 on the stand pose
+        hc = u.reward_manager.get_term_cfg("height").params
+        herr = mac_task.body_height_feet(u, hc["asset_cfg"], hc["sensor_cfg"]).sqrt()
+        uh = mac_task.feet_under_hips(u, hc["asset_cfg"], hc["sensor_cfg"])
+        check("posture terms at stand", bool(herr.median() < 0.03 and uh.median() < 0.01),
+              f"height error median {herr.median():.3f} m, feet-under-hips median {uh.median():.4f} m^2 (want ~0)")
+        import mac_symmetry
+        names = list(robot.joint_names)
+        from tensordict import TensorDict
+        obs = TensorDict(dict(obs), batch_size=[obs["policy"].shape[0]])   # rsl_rl hands it a TensorDict in training
+        o2, a2 = mac_symmetry.compute_symmetric_states(env, obs, u.action_manager.action)
+        n = obs["policy"].shape[0]
+        o3, a3 = mac_symmetry.compute_symmetric_states(env, o2[n:], a2[n:])
+        perm, _ = mac_symmetry._joint_perm_sign(names, "cpu")
+        mapped = {names[i]: names[perm[i]] for i in range(len(names))}
+        ok = (torch.allclose(o3["policy"][n:], obs["policy"]) and torch.allclose(a3[n:], u.action_manager.action)
+              and mapped["FL_ab"] == "FR_ab" and mapped["RL_knee"] == "RR_knee" and mapped["RR_hip"] == "RL_hip")
+        check("mirror", ok, f"mirror twice = original, FL<->FR RL<->RR ({mapped['FL_ab']}, {mapped['RL_knee']})")
     if ROUGH:
         print(f"     foot soles {sole.min():.3f}..{sole.max():.3f} m (rough ground, just a look)")
     else:

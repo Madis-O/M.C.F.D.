@@ -12,13 +12,14 @@ from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 import isaaclab.utils.math as math_utils
 from isaaclab.utils import configclass
-from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
+from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg, RslRlSymmetryCfg
 from isaaclab_tasks.contrib.velocity.config.spot import mdp as spot_mdp
 from isaaclab_tasks.core.velocity import mdp
 from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg, RewardsCfg
 
 import gait_clock
 import mac_asset
+import mac_symmetry
 from mac_asset import mac
 
 PHYS_DT = mujoco.MjModel.from_xml_string(mac.mjcf()).opt.timestep   # whatever mac.py steps at (1 ms)
@@ -361,6 +362,36 @@ def foot_slip(env, asset_cfg, sensor_cfg, threshold=1.0):
     return (vel[..., :2].norm(dim=-1) * on).sum(dim=1)
 
 
+def _stance(env, sensor_cfg, threshold=1.0):
+    f = env.scene.sensors[sensor_cfg.name].data.net_normal_forces_w_history.torch[:, :, sensor_cfg.body_ids]
+    return f.norm(dim=-1).max(dim=1)[0] > threshold
+
+
+def body_height_feet(env, asset_cfg, sensor_cfg):
+    """(body height above the standing feet - stand height)^2. works on rough ground, no height scan needed.
+    the spot run had no height term and crouched to 0.33 m (stand 0.41)"""
+    pos, _ = foot_state(env, asset_cfg)
+    on = _stance(env, sensor_cfg).float()
+    sole = pos[..., 2] - FOOT_R
+    ground = torch.where(on.sum(1) > 0, (sole * on).sum(1) / on.sum(1).clamp(min=1), sole.min(dim=1)[0])
+    h = env.scene[asset_cfg.name].data.root_pos_w.torch[:, 2] - ground
+    return torch.square(h - mac.hip_height())
+
+
+HIP_X = torch.tensor([mac.HIP_X, -mac.HIP_X, mac.HIP_X, -mac.HIP_X])   # feet order FL RR FR RL
+
+
+def feet_under_hips(env, asset_cfg, sensor_cfg):
+    """standing feet should sit around their own hip, front-back. a trot sweeps evenly around it (~0),
+    the spot run propped its rear feet 20-30 cm behind the hips and dragged them"""
+    r = env.scene[asset_cfg.name].data
+    pos, _ = foot_state(env, asset_cfg)
+    q = r.root_quat_w.torch.unsqueeze(1).expand(-1, pos.shape[1], -1)
+    rel = math_utils.quat_apply_inverse(q, pos - r.root_pos_w.torch.unsqueeze(1))
+    dx = rel[..., 0] - HIP_X.to(env.device)
+    return (torch.square(dx) * _stance(env, sensor_cfg)).sum(dim=1)
+
+
 @configclass
 class MacSpotEnvCfg(MacRoughEnvCfg):
     """rough terrain with the Spot RL recipe (isaaclab contrib spot, BD/AI Institute): mostly positive rewards,
@@ -398,9 +429,23 @@ class MacSpotEnvCfg(MacRoughEnvCfg):
         R.joint_pos = RewTerm(func=spot_mdp.joint_position_penalty, weight=-0.7,
                               params={"stand_still_scale": 5.0, "velocity_threshold": 0.5, "asset_cfg": robot})
         R.no_salute = RewTerm(func=foot_held_up, weight=-2.0, params={"sensor_cfg": feet})
+        # posture: walk tall, legs under the body (spot run 1 crouched + splayed its rear legs)
+        R.height = RewTerm(func=body_height_feet, weight=-150.0, params={"asset_cfg": feet_body, "sensor_cfg": feet})
+        R.under_hips = RewTerm(func=feet_under_hips, weight=-10.0, params={"asset_cfg": feet_body, "sensor_cfg": feet})
         # kept from before: torques, joint acc, joint limits, thigh contacts, -200 on a fall
 
 
+@configclass
+class MacSymPPORunnerCfg(MacPPORunnerCfg):
+    """same PPO, every batch also learned mirrored left<->right"""
+    algorithm = RslRlPpoAlgorithmCfg(
+        value_loss_coef=1.0, use_clipped_value_loss=True, clip_param=0.2, entropy_coef=0.01,
+        num_learning_epochs=5, num_mini_batches=4, learning_rate=1.0e-3, schedule="adaptive",
+        gamma=0.99, lam=0.95, desired_kl=0.01, max_grad_norm=1.0,
+        symmetry_cfg=RslRlSymmetryCfg(use_data_augmentation=True, data_augmentation_func=mac_symmetry.compute_symmetric_states),
+    )
+
+
 gym.register(id="Mac-Velocity-Spot", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
-             kwargs={"env_cfg_entry_point": f"{__name__}:MacSpotEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
+             kwargs={"env_cfg_entry_point": f"{__name__}:MacSpotEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacSymPPORunnerCfg",
                      "default_agent": "rsl_rl"})
