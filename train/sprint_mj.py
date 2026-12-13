@@ -46,7 +46,7 @@ def main():
                 return
             if i % DECIM == 0:
                 obs = np.concatenate([d.qvel[3:6], g, [v_cmd, 0, 0], d.qpos[qa] - q0, d.qvel[da], last])
-                last = np.clip(act(obs), -100, 100)
+                last = np.clip(act(obs, d.time), -100, 100)
                 q_des = q0 + 0.25 * last
             tgt = np.zeros(m.nu)
             tgt[aid] = q_des

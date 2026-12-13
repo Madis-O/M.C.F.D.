@@ -6,6 +6,7 @@ import torch
 
 from isaaclab.managers import CurriculumTermCfg as CurrTerm
 from isaaclab.managers import EventTermCfg as EventTerm
+from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
@@ -14,6 +15,7 @@ from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPp
 from isaaclab_tasks.core.velocity import mdp
 from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg, RewardsCfg
 
+import gait_clock
 import mac_asset
 from mac_asset import mac
 
@@ -284,4 +286,42 @@ class MacCleanEnvCfg(MacRoughEnvCfg):
 
 gym.register(id="Mac-Velocity-Clean", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
              kwargs={"env_cfg_entry_point": f"{__name__}:MacCleanEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
+                     "default_agent": "rsl_rl"})
+
+
+def clock_phase(env):
+    """each env's beat, 0..1, from its own episode clock"""
+    return (env.episode_length_buf * env.step_dt * gait_clock.F_GAIT) % 1.0
+
+
+def clock_obs(env):
+    p = 2 * torch.pi * clock_phase(env)
+    return torch.stack([torch.sin(p), torch.cos(p)], dim=1)
+
+
+def clock_contact(env, sensor_cfg, command_name="base_velocity"):
+    """feet on the ground when the beat says stance (first half of each leg's beat), up when it says swing.
+    told to stand: all four down. feet in order FL RR FR RL like gait_clock.OFFSET"""
+    c = env.scene.sensors[sensor_cfg.name].data.current_contact_time.torch[:, sensor_cfg.body_ids] > 0
+    leg = (clock_phase(env).unsqueeze(1) + torch.as_tensor(gait_clock.OFFSET, device=env.device)) % 1.0
+    match = (c == (leg < 0.5)).float().mean(dim=1)
+    v = env.command_manager.get_command(command_name)[:, :2].norm(dim=1)
+    still = (v <= 0.1).float() * c.float().mean(dim=1)
+    return match * clean_fade(env, command_name) + still
+
+
+@configclass
+class MacClockEnvCfg(MacCleanEnvCfg):
+    """clean gait with a fixed beat: the policy sees the clock, rewarded for feet following it. 47 obs"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.observations.policy.gait_clock = ObsTerm(func=clock_obs)
+        feet = self.rewards.trot_sync.params["sensor_cfg"]
+        self.rewards.trot_sync = None
+        self.rewards.on_beat = RewTerm(func=clock_contact, weight=1.0, params={"sensor_cfg": feet})
+
+
+gym.register(id="Mac-Velocity-Clock", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": f"{__name__}:MacClockEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
                      "default_agent": "rsl_rl"})

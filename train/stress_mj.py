@@ -56,7 +56,7 @@ def episode(act, rng):
                 return t, mu, strength, lag, cmd[0]
             if i % DECIM == 0:
                 obs = np.concatenate([d.qvel[3:6], g, cmd, d.qpos[qa] - q0, d.qvel[da], last])
-                last = np.clip(act(obs), -100, 100)
+                last = np.clip(act(obs, d.time), -100, 100)
             hist.append(q0 + 0.25 * last)                 # one entry per 1 ms physics step, so lag is really in ms
             if t >= next_push:                            # shove: set the body speed sideways/forward like Isaac does
                 d.qvel[0] += rng.uniform(-PUSH, PUSH)

@@ -56,7 +56,8 @@ with launch_simulation(env_cfg, args):
     obs, _ = env.reset()
     z_spawn = robot.data.root_pos_w.torch[:, 2].clone()   # on rough ground every env starts at its own height
     o = obs["policy"]
-    check("obs size", o.shape[1] == 45, f"{tuple(o.shape)}, want (n, 45)")
+    n_obs = 47 if "Clock" in TASK else 45                 # clock adds sin/cos of the beat
+    check("obs size", o.shape[1] == n_obs, f"{tuple(o.shape)}, want (n, {n_obs})")
     check("action size", u.action_manager.action.shape[1] == 12, f"{u.action_manager.total_action_dim} actions")
     steps = int(args.seconds / u.step_dt)
     tau_cap = robot.actuators["legs"].actuator_effort_limit.max().item()

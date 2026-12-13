@@ -5,6 +5,7 @@ import os
 import sys
 import numpy as np
 import torch
+from gait_clock import clock
 import mujoco
 from PIL import Image
 
@@ -19,12 +20,20 @@ JOINTS = [f"{l}_{j}" for l, _, _ in mac.LEGS for j in ("ab", "hip", "knee")]   #
 
 
 def policy(path):
+    """act(obs45, t). a clock policy (47 inputs) gets the step clock tacked on"""
     sd = torch.load(path, map_location="cpu", weights_only=False)["actor_state_dict"]
-    net = torch.nn.Sequential(torch.nn.Linear(45, 256), torch.nn.ELU(), torch.nn.Linear(256, 128), torch.nn.ELU(),
+    n_in = sd["mlp.0.weight"].shape[1]
+    if n_in not in (45, 47):
+        raise SystemExit(f"{path}: {n_in} inputs, expected 45 or 47 (with clock)")
+    net = torch.nn.Sequential(torch.nn.Linear(n_in, 256), torch.nn.ELU(), torch.nn.Linear(256, 128), torch.nn.ELU(),
                               torch.nn.Linear(128, 128), torch.nn.ELU(), torch.nn.Linear(128, 12))
     net.load_state_dict({k[4:]: v for k, v in sd.items() if k.startswith("mlp.")})
     net.eval()
-    return lambda o: net(torch.as_tensor(o, dtype=torch.float32)).detach().numpy()
+    def act(o, t):
+        if n_in == 47:
+            o = np.concatenate([o, clock(t)])
+        return net(torch.as_tensor(o, dtype=torch.float32)).detach().numpy()
+    return act
 
 
 def main():
@@ -59,7 +68,7 @@ def main():
             R = d.xmat[body].reshape(3, 3)
             obs = np.concatenate([d.qvel[3:6], R.T @ [0, 0, -1.0], [v_cmd, 0, 0],
                                   d.qpos[qa] - q0, d.qvel[da], last])
-            last = np.clip(act(obs), -100, 100)
+            last = np.clip(act(obs, d.time), -100, 100)
             q_des = q0 + 0.25 * last
         tgt = np.zeros(m.nu)
         tgt[act_id] = q_des
