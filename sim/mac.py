@@ -7,12 +7,25 @@ import numpy as np
 import mujoco
 
 # --- numbers (specs/mac-v1.md, standing height changed to 78% extension) ---
-BODY_MASS = 23.0          # kg, frame + 12 motors + battery + cage + electronics
+BODY_MASS = 23.0          # kg, sum of PARTS below
 BODY_L, BODY_W, BODY_H = 0.60, 0.20, 0.14   # m
 THIGH = SHIN = 0.25       # m
 THIGH_M, SHIN_M, FOOT_M = 0.25, 0.20, 0.05  # kg per leg
 EXT = 0.78                # standing height / full leg length (bible says 70-78%, never 80+)
 HIP_X, HIP_Y = 0.25, 0.10  # hip offsets from body centre
+# body parts (specs mass budget): name, kg, centre x y z (m), half size x y z (m). body frame, origin = body centre.
+# sums to BODY_MASS, the last line is the ~25% margin for the stuff I forgot
+PARTS = [
+    ("battery",     1.8, ( 0.00, 0.00, -0.040), (0.13, 0.05, 0.030)),
+    ("act_FL",      2.4, ( 0.25, 0.07,  0.000), (0.05, 0.05, 0.050)),   # 3 motors + gearboxes + drivers per hip
+    ("act_FR",      2.4, ( 0.25,-0.07,  0.000), (0.05, 0.05, 0.050)),
+    ("act_RL",      2.4, (-0.25, 0.07,  0.000), (0.05, 0.05, 0.050)),
+    ("act_RR",      2.4, (-0.25,-0.07,  0.000), (0.05, 0.05, 0.050)),
+    ("electronics", 2.0, ( 0.08, 0.00,  0.030), (0.08, 0.06, 0.020)),   # pi, esp32, drivers, wiring
+    ("frame",       3.0, ( 0.00, 0.00,  0.000), (0.28, 0.08, 0.010)),   # spine + hip plates
+    ("cage",        1.5, ( 0.00, 0.00,  0.085), (0.28, 0.10, 0.010)),   # roll cage / crash bars
+    ("margin",      5.1, ( 0.00, 0.00,  0.000), (0.05, 0.05, 0.020)),
+]
 AB_OFFSET = 0.06          # sideways offset ab/ad to hip plane
 TAU_MAX = 60.0            # Nm peak at the joint (6:1 * ~10 Nm at the motor)
 W_MAX = 30.0              # rad/s joint no-load speed. spec motor (570 rpm at 6:1) is ~9.9, V1 all-out is ~30
@@ -36,6 +49,9 @@ def hip_height(ext=EXT):
 def mjcf(ext=EXT, drop=0.0):
     hip, knee = stand_angles(ext)
     z0 = hip_height(ext) + 0.02 + drop  # 2 cm for the foot sphere
+    parts = "".join(
+        f'\n      <geom name="{n}" type="box" pos="{p[0]} {p[1]} {p[2]}" size="{s[0]} {s[1]} {s[2]}" mass="{kg}" rgba="0.45 0.45 0.5 1" contype="0" conaffinity="0"/>'
+        for n, kg, p, s in PARTS)
     legs, acts = "", ""
     for n, sx, sy in LEGS:
         legs += f"""
@@ -67,7 +83,7 @@ def mjcf(ext=EXT, drop=0.0):
     <geom name="floor" type="plane" size="50 50 0.1" friction="1.0" material="grid"/>
     <body name="body" pos="0 0 {z0}">
       <freejoint name="root"/>
-      <geom type="box" size="{BODY_L/2} {BODY_W/2} {BODY_H/2}" mass="{BODY_MASS}"/>{legs}
+      <geom type="box" size="{BODY_L/2} {BODY_W/2} {BODY_H/2}" mass="0.000001" rgba="0.7 0.7 0.75 0.35" contype="0" conaffinity="0"/>{parts}{legs}
     </body>
   </worldbody>
   <actuator>
@@ -110,3 +126,11 @@ def drive(m, d, q_des):
     tau = KP * (np.asarray(q_des) - q) - KD * w
     lim = np.where(tau * w > 0, TAU_MAX * np.clip(1 - np.abs(w) / W_MAX, 0, 1), TAU_MAX)
     d.ctrl[:] = np.clip(tau, -lim, lim)
+
+
+def report(m=None):
+    """body centre of mass + inertia, to see what the layout does"""
+    m = m or load()[0]
+    b = m.body("body").id
+    print(f"body {m.body_mass[b]:.1f} kg (parts sum {sum(p[1] for p in PARTS):.1f}), "
+          f"CoM offset {np.round(m.body_ipos[b]*100, 1)} cm, inertia {np.round(m.body_inertia[b], 3)} kg m^2")
