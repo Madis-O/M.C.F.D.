@@ -60,7 +60,7 @@ def walk(act, v_cmd):
         z.append(d.qpos[2])
         rp.append(np.degrees([np.arctan2(R[2, 1], R[2, 2]), np.arcsin(-R[2, 0])]))
     c = np.array(down)
-    sync = np.mean([(c[:, 0] == c[:, 1]), (c[:, 2] == c[:, 3]), (c[:, 0] != c[:, 2])])
+    sync = np.mean((c[:, 0] == c[:, 1]) & (c[:, 2] == c[:, 3]) & (c[:, 0] != c[:, 2]))   # standing still scores 0 now
     ls = np.concatenate(lifts) if any(lifts) else np.zeros(1)
     rp = np.array(rp)
     return dict(sync=sync, lift=ls.mean(), lift_sd=ls.std(), slip=np.mean(slip) if slip else 0.0,
