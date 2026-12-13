@@ -66,7 +66,7 @@ with launch_simulation(env_cfg, args):
         obs, rew, term, trunc, _ = env.step(zero)
         term0 += int(term.sum())
     z = robot.data.root_pos_w.torch[:, 2]
-    tilt = torch.rad2deg(torch.acos(-robot.data.projected_gravity_b.torch[:, 2]))
+    tilt = torch.rad2deg(torch.acos((-robot.data.projected_gravity_b.torch[:, 2]).clamp(-1, 1)))   # a hair over 1.0 when dead level = nan
     dq = (robot.data.joint_pos.torch - robot.data.default_joint_pos.torch).abs().max()
     target = mac_task.mac.hip_height() + 0.02
     check("zero action stands", term0 == 0 and (z - target).abs().max() < 0.05 and tilt.max() < 5,

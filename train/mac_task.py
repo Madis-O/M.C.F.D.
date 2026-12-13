@@ -57,8 +57,8 @@ class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.sim.render_interval = DECIMATION
         mj = self.sim.physics.newton_mjwarp
         mj.num_substeps = SUBSTEPS
-        mj.solver_cfg.njmax = 80
-        mj.solver_cfg.nconmax = 40
+        mj.solver_cfg.njmax = 200    # 80 overflowed on ~1 in 6 steps overnight = dropped contacts
+        mj.solver_cfg.nconmax = 64
         self.sim.physics.default = mj
         self.sim.use_newton_actuators = False   # Newton's native path can't run MacMotor, keep the clip in Python
         # scene: flat, Mac, no height scan
@@ -82,7 +82,7 @@ class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.rewards.dof_torques_l2.weight = -1.0e-5
         self.rewards.action_rate_l2.weight = -0.01
         self.rewards.dof_pos_limits.weight = -1.0
-        self.rewards.feet_air_time.weight = 0.25
+        self.rewards.feet_air_time.weight = 0.5   # 0.25 left it shuffling, feet barely off the ground
         self.rewards.feet_air_time.params["sensor_cfg"].body_names = ".*_shin"   # foot sphere sits on the shin body
         self.rewards.feet_air_time.params["threshold"] = 0.1   # trot period ~0.2 s so a swing is ~0.1 s. 0.3 punished every real step
         # std 0.5 is for 1 m/s dogs. at 2.8 m/s commands that gives no gradient and standing still wins
