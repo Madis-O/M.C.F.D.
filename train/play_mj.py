@@ -12,9 +12,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "sim"))
 import mac  # noqa: E402
 
-CK = sys.argv[1]
-OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "out", "mac_walk.gif")
-SPEEDS = [float(s) for s in (sys.argv[3] if len(sys.argv) > 3 else "0,1.4,2.8").split(",")]
 SEG = 4.0                         # s per speed segment
 DECIM = 20                        # 1 ms physics, 50 Hz policy, same as Isaac
 FPS, W, H = 20, 480, 270          # small gif, the laptop is busy training
@@ -31,6 +28,10 @@ def policy(path):
 
 
 def main():
+    # argv read here, not at import, stress_mj and growth import this file
+    CK = sys.argv[1]
+    OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "out", "mac_walk.gif")
+    SPEEDS = [float(s) for s in (sys.argv[3] if len(sys.argv) > 3 else "0,1.4,2.8").split(",")]
     act = policy(CK)
     m, d = mac.load()
     d.qpos[2] = mac.hip_height() + 0.02
