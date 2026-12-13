@@ -23,7 +23,6 @@ from mac_actuator import MacMotor  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 TASK = args.task
-ROUGH = "Rough" in TASK
 fails = []
 
 # record the worst torque out of every single clip call, not just the last substep
@@ -43,6 +42,7 @@ def check(name, ok, msg):
 
 
 env_cfg, _ = resolve_task_config(TASK, "")
+ROUGH = env_cfg.scene.terrain.terrain_type == "generator"   # by the ground it walks on, not the name. clean gait is rough too
 env_cfg.scene.num_envs = args.num_envs
 # phase 1 wants a clean stand: no pushes, no launch velocity, joints start exactly on the pose
 env_cfg.events.push_robot = None
