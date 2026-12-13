@@ -4,3 +4,4 @@ out/*
 !out/*.png
 # body STLs are ~17 MB, v2 onward stays local
 out/body_v*.stl
+out/thigh_v*.stl
