@@ -140,3 +140,46 @@ gym.register(
         "default_agent": "rsl_rl",
     },
 )
+
+
+@configclass
+class MacRoughEnvCfg(MacFlatEnvCfg):
+    """same Mac, same 45 obs (blind, no height scanner), on stairs/boxes/bumps/slopes with a terrain curriculum"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        import copy
+        from isaaclab.terrains import MeshPlaneTerrainCfg
+        from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG
+        gen = copy.deepcopy(ROUGH_TERRAINS_CFG)
+        t = gen.sub_terrains
+        # scaled for a blind 0.4 m tall dog with ~8 cm foot lift. anymal numbers (23 cm stairs) would just be a wall
+        t["pyramid_stairs"].step_height_range = (0.03, 0.15)
+        t["pyramid_stairs_inv"].step_height_range = (0.03, 0.15)
+        t["boxes"].grid_height_range = (0.03, 0.12)
+        t["random_rough"].noise_range = (0.02, 0.08)
+        t["random_rough"].noise_step = 0.01
+        t["flat"] = MeshPlaneTerrainCfg(proportion=0.1)        # keep some floor so it doesn't forget how to run
+        self.scene.terrain.terrain_type = "generator"
+        self.scene.terrain.terrain_generator = gen
+        self.scene.terrain.max_init_terrain_level = 3
+        gen.curriculum = True
+        self.curriculum.terrain_levels = CurrTerm(func=mdp.terrain_levels_vel)
+        # height above z=0 means nothing on bumps without a scanner
+        self.rewards.base_height_l2 = None
+        # stairs and box edges make more contacts per foot
+        mj = self.sim.physics.newton_mjwarp
+        mj.solver_cfg.njmax = 300
+        mj.solver_cfg.nconmax = 100
+
+
+gym.register(
+    id="Mac-Velocity-Rough",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}:MacRoughEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
+        "default_agent": "rsl_rl",
+    },
+)

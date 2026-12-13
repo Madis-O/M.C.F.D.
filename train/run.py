@@ -80,7 +80,8 @@ if os.name == "nt":
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001 | 0x00000002)   # CONTINUOUS | SYSTEM | DISPLAY
 threading.Thread(target=clock, daemon=True).start()
 threading.Thread(target=gpu_watch, daemon=True).start()
-args = ["--rl_library", "rsl_rl", "--task", "Mac-Velocity-Flat", "--max_iterations", ITERS, "--num_envs", ENVS, "--seed", "1"]
+TASK = os.environ.get("MAC_TASK", "Mac-Velocity-Flat")   # MAC_TASK=Mac-Velocity-Rough for the bumpy one
+args = ["--rl_library", "rsl_rl", "--task", TASK, "--max_iterations", ITERS, "--num_envs", ENVS, "--seed", "1"]
 if RESUME:
     args += ["--checkpoint", os.path.abspath(RESUME)]
 sys.argv = [sys.argv[0]] + args   # hydra peeks at argv, make it look like the normal cli
