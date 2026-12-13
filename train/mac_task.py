@@ -1,0 +1,128 @@
+#mac_task.py  Mac flat-ground velocity task for Isaac Lab, Newton/MJWarp
+# Stock locomotion velocity env with Mac swapped in: 45 obs (no lin vel, no height scan), 12 joint position actions, Mac's motor, speed curriculum 2.8 -> 4.2 m/s. Registers Mac-Velocity-Flat.
+import gymnasium as gym
+import mujoco
+
+from isaaclab.managers import CurriculumTermCfg as CurrTerm
+from isaaclab.managers import EventTermCfg as EventTerm
+from isaaclab.managers import RewardTermCfg as RewTerm
+from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import TerminationTermCfg as DoneTerm
+from isaaclab.utils import configclass
+from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
+from isaaclab_tasks.core.velocity import mdp
+from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg, RewardsCfg
+
+import mac_asset
+from mac_asset import mac
+
+PHYS_DT = mujoco.MjModel.from_xml_string(mac.mjcf()).opt.timestep   # whatever mac.py steps at (1 ms)
+SUBSTEPS = 2
+SIM_DT = PHYS_DT * SUBSTEPS        # actuator updates every 2 ms. explicit PD with KD 10 on ~0.025 kg m^2 goes unstable much past 4 ms
+DECIMATION = 10                    # 50 Hz policy
+LATENCY = 0.020                    # s, max action latency
+V_START, V_MAX = 2.8, 4.2          # 10 km/h first, 15 km/h stretch
+
+
+def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.8):
+    """push the forward speed range up once tracking is decent. legged_gym style"""
+    if not isinstance(env_ids, slice) and len(env_ids) == 0:   # first reset hands over a slice for everyone
+        return V_START
+    rng = env.command_manager.get_term("base_velocity").cfg.ranges
+    w = env.reward_manager.get_term_cfg(term).weight
+    done = env.reward_manager._episode_sums[term][env_ids].mean() / env.max_episode_length_s
+    if done > good * w:
+        rng.lin_vel_x = (rng.lin_vel_x[0], min(rng.lin_vel_x[1] + step, V_MAX))
+    return rng.lin_vel_x[1]
+
+
+@configclass
+class MacRewards(RewardsCfg):
+    base_height_l2 = RewTerm(func=mdp.base_height_l2, weight=-10.0, params={"target_height": mac.hip_height() + 0.02})
+
+
+@configclass
+class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
+    rewards: MacRewards = MacRewards()
+
+    def __post_init__(self):
+        super().__post_init__()
+        # physics: Newton MJWarp, same 1 ms physics step as mac.py
+        self.sim.dt = SIM_DT
+        self.decimation = DECIMATION
+        self.sim.render_interval = DECIMATION
+        mj = self.sim.physics.newton_mjwarp
+        mj.num_substeps = SUBSTEPS
+        mj.solver_cfg.njmax = 80
+        mj.solver_cfg.nconmax = 40
+        self.sim.physics.default = mj
+        self.sim.use_newton_actuators = False   # Newton's native path can't run MacMotor, keep the clip in Python
+        # scene: flat, Mac, no height scan
+        self.scene.terrain.terrain_type = "plane"
+        self.scene.terrain.terrain_generator = None
+        self.scene.height_scanner = None
+        self.curriculum.terrain_levels = None
+        self.scene.contact_forces.prim_path = "{ENV_REGEX_NS}/Robot/.*"   # converter nests the links under Geometry/body/...
+        self.scene.robot = mac_asset.robot_cfg(min_delay=0, max_delay=round(LATENCY / SIM_DT))
+        # obs: 3 ang vel + 3 gravity + 3 cmd + 12 pos + 12 vel + 12 last action = 45
+        self.observations.policy.base_lin_vel = None
+        self.observations.policy.height_scan = None
+        # actions: offsets around the stand pose
+        self.actions.joint_pos.scale = 0.25
+        # commands: forward first, curriculum stretches it
+        r = self.commands.base_velocity.ranges
+        r.lin_vel_x, r.lin_vel_y, r.ang_vel_z = (-1.0, V_START), (-0.5, 0.5), (-1.0, 1.0)
+        self.curriculum.speed = CurrTerm(func=speed_levels)
+        # rewards
+        self.rewards.flat_orientation_l2.weight = -2.5
+        self.rewards.dof_torques_l2.weight = -1.0e-5
+        self.rewards.action_rate_l2.weight = -0.01
+        self.rewards.dof_pos_limits.weight = -1.0
+        self.rewards.feet_air_time.weight = 0.25
+        self.rewards.feet_air_time.params["sensor_cfg"].body_names = ".*_shin"   # foot sphere sits on the shin body
+        self.rewards.feet_air_time.params["threshold"] = 0.3
+        self.rewards.undesired_contacts.params["sensor_cfg"].body_names = ".*_thigh"
+        # terminations: body on the ground or tipped past ~45 deg
+        self.terminations.base_contact.params["sensor_cfg"].body_names = "body"
+        self.terminations.bad_orientation = DoneTerm(func=mdp.bad_orientation, params={"limit_angle": 0.8})
+        # domain randomisation
+        self.events.physics_material.params["static_friction_range"] = (0.5, 1.2)
+        self.events.physics_material.params["dynamic_friction_range"] = (0.4, 1.0)
+        self.events.add_base_mass = EventTerm(
+            func=mdp.randomize_rigid_body_mass, mode="startup",
+            params={"asset_cfg": SceneEntityCfg("robot", body_names=".*"), "mass_distribution_params": (0.9, 1.1),
+                    "operation": "scale", "distribution": "uniform"},
+        )
+        self.events.base_com.params["asset_cfg"].body_names = "body"
+        self.events.base_external_force_torque.params["asset_cfg"].body_names = "body"
+        self.events.push_robot.params["velocity_range"] = {"x": (-0.5, 0.5), "y": (-0.5, 0.5)}
+        self.events.reset_robot_joints.params["position_range"] = (0.9, 1.1)
+
+
+@configclass
+class MacPPORunnerCfg(RslRlOnPolicyRunnerCfg):
+    num_steps_per_env = 24
+    max_iterations = 3000
+    save_interval = 100
+    experiment_name = "mac_flat"
+    obs_groups = {"actor": ["policy"], "critic": ["policy"]}
+    actor = RslRlMLPModelCfg(hidden_dims=[256, 128, 128], activation="elu", obs_normalization=False,
+                             distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.0))
+    critic = RslRlMLPModelCfg(hidden_dims=[256, 128, 128], activation="elu", obs_normalization=False)
+    algorithm = RslRlPpoAlgorithmCfg(
+        value_loss_coef=1.0, use_clipped_value_loss=True, clip_param=0.2, entropy_coef=0.01,
+        num_learning_epochs=5, num_mini_batches=4, learning_rate=1.0e-3, schedule="adaptive",
+        gamma=0.99, lam=0.95, desired_kl=0.01, max_grad_norm=1.0,
+    )
+
+
+gym.register(
+    id="Mac-Velocity-Flat",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}:MacFlatEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
+        "default_agent": "rsl_rl",
+    },
+)

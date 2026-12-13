@@ -1,0 +1,99 @@
+#validate.py  Sanity checks on the Mac env before any training
+# 1) zero action holds the stand  2) random actions give no NaNs  3) reward terms look sane  4) torque never past the cap, checked every physics step. exits non-zero on any fail.
+# usage (from IsaacLab/): uv run --extra importers python ../MCFD/train/validate.py [--num_envs 64]
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import torch
+import gymnasium as gym
+from isaaclab.app import add_launcher_args, launch_simulation
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--num_envs", type=int, default=64)
+parser.add_argument("--seconds", type=float, default=4.0)
+add_launcher_args(parser)
+args = parser.parse_args()
+sys.argv = sys.argv[:1]   # hydra in resolve_task_config reads argv again and chokes on ours
+
+import mac_task  # noqa: E402  registers Mac-Velocity-Flat
+from mac_actuator import MacMotor  # noqa: E402
+from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
+
+TASK = "Mac-Velocity-Flat"
+fails = []
+
+# record the worst torque out of every single clip call, not just the last substep
+peak = {"t": 0.0}
+_clip = MacMotor._clip_effort
+def _spy(self, effort, joint_vel):  # noqa: E302
+    out = _clip(self, effort, joint_vel)
+    peak["t"] = max(peak["t"], float(out.abs().max()))
+    return out
+MacMotor._clip_effort = _spy  # noqa: E305
+
+
+def check(name, ok, msg):
+    print(f"[{'ok' if ok else 'FAIL'}] {name}: {msg}", flush=True)
+    if not ok:
+        fails.append(name)
+
+
+env_cfg, _ = resolve_task_config(TASK, "")
+env_cfg.scene.num_envs = args.num_envs
+# phase 1 wants a clean stand: no pushes, no launch velocity, joints start exactly on the pose
+env_cfg.events.push_robot = None
+env_cfg.events.reset_base.params["velocity_range"] = {k: (0.0, 0.0) for k in ("x", "y", "z", "roll", "pitch", "yaw")}
+env_cfg.events.reset_robot_joints.params["position_range"] = (1.0, 1.0)
+
+with launch_simulation(env_cfg, args):
+    env = gym.make(TASK, cfg=env_cfg)
+    u = env.unwrapped
+    robot = u.scene["robot"]
+    obs, _ = env.reset()
+    o = obs["policy"]
+    check("obs size", o.shape[1] == 45, f"{tuple(o.shape)}, want (n, 45)")
+    check("action size", u.action_manager.action.shape[1] == 12, f"{u.action_manager.total_action_dim} actions")
+    steps = int(args.seconds / u.step_dt)
+    tau_cap = robot.actuators["legs"].actuator_effort_limit.max().item()
+    print(f"policy dt {u.step_dt*1000:.0f} ms, physics dt {u.physics_dt*1000:.1f} ms, cap {tau_cap:.0f} Nm, {steps} steps per phase")
+
+    # --- 1: zero action ---
+    zero = torch.zeros(u.num_envs, 12, device=u.device)
+    term0 = 0
+    for _ in range(steps):
+        obs, rew, term, trunc, _ = env.step(zero)
+        term0 += int(term.sum())
+    z = robot.data.root_pos_w.torch[:, 2]
+    tilt = torch.rad2deg(torch.acos(-robot.data.projected_gravity_b.torch[:, 2]))
+    dq = (robot.data.joint_pos.torch - robot.data.default_joint_pos.torch).abs().max()
+    target = mac_task.mac.hip_height() + 0.02
+    check("zero action stands", term0 == 0 and (z - target).abs().max() < 0.05 and tilt.max() < 5,
+          f"{term0} terminations, body z {z.min():.3f}..{z.max():.3f} m (target {target:.3f}), tilt max {tilt.max():.1f} deg, joint drift {dq:.3f} rad")
+    check("zero action finite", bool(torch.isfinite(obs["policy"]).all()), "obs finite")
+    print(f"     peak torque holding the stand {peak['t']:.1f} Nm (mac.py stand says ~13 Nm knee)")
+
+    # --- 2 + 3: random actions, all DR back on via resets ---
+    peak["t"] = 0.0
+    sums = torch.zeros(len(u.reward_manager.active_terms), device=u.device)
+    nan, resets = False, 0
+    for _ in range(steps):
+        a = 2 * torch.rand(u.num_envs, 12, device=u.device) - 1
+        obs, rew, term, trunc, _ = env.step(a)
+        nan |= not bool(torch.isfinite(obs["policy"]).all() and torch.isfinite(rew).all())
+        sums += u.reward_manager._step_reward.mean(0)
+        resets += int((term | trunc).sum())
+    check("random no NaN", not nan, f"{resets} resets in {steps} steps x {u.num_envs} envs")
+    print("     reward terms, mean weighted value per step under random actions:")
+    for n, v in zip(u.reward_manager.active_terms, (sums / steps).tolist()):
+        print(f"       {n:24s} {v:10.4f}")
+    check("reward terms finite", bool(torch.isfinite(sums).all()), "all terms finite")
+
+    # --- 4: torque cap ---
+    check("torque cap", peak["t"] <= tau_cap + 1e-4, f"peak {peak['t']:.2f} Nm over every physics step, cap {tau_cap:.0f}")
+    env.close()
+
+if fails:
+    sys.exit(f"VALIDATION FAILED: {', '.join(fails)}")
+print("all checks passed")

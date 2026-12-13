@@ -1,0 +1,4 @@
+# generated xml/usd, training logs and checkpoints, none of it goes in git
+out/
+logs/
+*.pt
