@@ -23,21 +23,38 @@ if z["mirror_y"]:                                   # half model sits at y >= 0,
 rho = np.pad(rho, PAD)                              # air all round so the skin closes
 o -= PAD * h
 
-# upsample (cell-centred), blur ~ one fine cell so voxel steps go away, iso at 0.5 keeps the volume roughly where SIMP put it
+# upsample (cell-centred), blur ~ one fine cell so voxel steps go away
 fine = ndimage.zoom(rho, UP, order=1, grid_mode=True, mode="nearest")
 fine = ndimage.gaussian_filter(fine, 0.6 * UP)
-verts, faces, _, _ = measure.marching_cubes(fine, level=0.5)
-verts = o + (verts + 0.5) * h / UP
 
-m = trimesh.Trimesh(verts, faces[:, ::-1], process=True)
-m.update_faces(m.nondegenerate_faces())
-parts = m.split(only_watertight=False)
-if len(parts) > 1:                                  # floating crumbs from grey leftovers, bin them but say how much
-    keep = max(parts, key=lambda p: abs(p.volume))
-    lost = sum(abs(p.volume) for p in parts) - abs(keep.volume)
-    print(f"dropped {len(parts)-1} loose bits, {lost*RHO_MAT*1000:.0f} g")
-    m = keep
-trimesh.smoothing.filter_taubin(m, lamb=0.5, nu=-0.53, iterations=20)
+
+def skin(lvl):
+    """marching cubes at lvl, drop crumbs, Taubin. returns mesh + grams of crumbs dropped"""
+    verts, faces, _, _ = measure.marching_cubes(fine, level=lvl)
+    m = trimesh.Trimesh(o + (verts + 0.5) * h / UP, faces[:, ::-1], process=True)
+    m.update_faces(m.nondegenerate_faces())
+    parts, lost = m.split(only_watertight=False), 0.0
+    if len(parts) > 1:                              # floating crumbs from grey leftovers, bin them but say how much
+        m = max(parts, key=lambda p: abs(p.volume))
+        lost = sum(abs(p.volume) for p in parts) - abs(m.volume)
+    trimesh.smoothing.filter_taubin(m, lamb=0.5, nu=-0.53, iterations=20)
+    return m, lost * RHO_MAT * 1000
+
+
+# iso 0.5 + blur + Taubin eats thin bones (bracket came out 30% light), so bisect the level until the
+# smoothed mesh weighs what the voxels weigh. the STL has to be the part that got analysed
+target = vox_kg / RHO_MAT
+lo, hi = 0.05, 0.6
+for _ in range(10):
+    lvl = 0.5 * (lo + hi)
+    m, lost = skin(lvl)
+    if abs(abs(m.volume) / target - 1) < 0.01:
+        break
+    if abs(m.volume) < target: hi = lvl
+    else: lo = lvl
+print(f"iso level {lvl:.3f}, dropped {lost:.0f} g of loose bits")
+if abs(abs(m.volume) / target - 1) > 0.05:
+    sys.exit(f"mesh is {abs(m.volume)/target*100:.0f}% of the voxel volume, the STL is not the analysed part")
 
 if not m.is_watertight:
     print("WARNING: mesh not watertight, volume/mass below is junk. check it in a viewer before printing")
