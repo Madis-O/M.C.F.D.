@@ -10,8 +10,10 @@ from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
+import isaaclab.utils.math as math_utils
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
+from isaaclab_tasks.contrib.velocity.config.spot import mdp as spot_mdp
 from isaaclab_tasks.core.velocity import mdp
 from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg, RewardsCfg
 
@@ -324,4 +326,81 @@ class MacClockEnvCfg(MacCleanEnvCfg):
 
 gym.register(id="Mac-Velocity-Clock", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
              kwargs={"env_cfg_entry_point": f"{__name__}:MacClockEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
+                     "default_agent": "rsl_rl"})
+
+
+FOOT_R = 0.02                      # foot sphere radius, mac.py
+TOE = (0.0, 0.0, -mac.SHIN)        # foot centre in the shin frame. the shin body origin is the KNEE, not the foot
+
+
+def foot_state(env, asset_cfg):
+    """world pos + velocity of the foot points. clean v1-v3 measured slip at the knee, oops"""
+    r = env.scene[asset_cfg.name].data
+    ids = asset_cfg.body_ids
+    q = r.body_link_quat_w.torch[:, ids]
+    off = math_utils.quat_apply(q, torch.tensor(TOE, device=env.device).expand(q.shape[:-1] + (3,)))
+    pos = r.body_link_pos_w.torch[:, ids] + off
+    vel = r.body_link_lin_vel_w.torch[:, ids] + torch.cross(r.body_link_ang_vel_w.torch[:, ids], off, dim=-1)
+    return pos, vel
+
+
+def foot_clearance(env, asset_cfg, target=0.10, std=0.05, tanh_mult=2.0):
+    """Spot recipe: a foot moving sideways should be up at target height. exp kernel, 1 = perfect.
+    height above the lowest foot (the one standing), not world z: rough tiles sit +-0.6 m apart, Spot's is flat only"""
+    pos, vel = foot_state(env, asset_cfg)
+    h = pos[..., 2] - pos[..., 2].min(dim=1, keepdim=True)[0]
+    err = torch.square(h - target) * torch.tanh(tanh_mult * vel[..., :2].norm(dim=-1))
+    return torch.exp(-err.sum(dim=1) / std)
+
+
+def foot_slip(env, asset_cfg, sensor_cfg, threshold=1.0):
+    """Spot recipe: foot speed while it's loaded on the ground, at the actual foot"""
+    f = env.scene.sensors[sensor_cfg.name].data.net_normal_forces_w_history.torch[:, :, sensor_cfg.body_ids]
+    on = f.norm(dim=-1).max(dim=1)[0] > threshold
+    _, vel = foot_state(env, asset_cfg)
+    return (vel[..., :2].norm(dim=-1) * on).sum(dim=1)
+
+
+@configclass
+class MacSpotEnvCfg(MacRoughEnvCfg):
+    """rough terrain with the Spot RL recipe (isaaclab contrib spot, BD/AI Institute): mostly positive rewards,
+    gait timing for diagonal pairs, ~0.3 s steps, foot clearance, strong smoothness + calm body. 45 obs, no clock"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        names = ["FL_shin", "RR_shin", "FR_shin", "RL_shin"]
+        feet = SceneEntityCfg("contact_forces", body_names=names, preserve_order=True)
+        feet_body = SceneEntityCfg("robot", body_names=names, preserve_order=True)
+        robot = SceneEntityCfg("robot")
+        R = self.rewards
+        # task: tracking, Spot weights
+        R.track_lin_vel_xy_exp.weight = 5.0
+        R.track_ang_vel_z_exp.weight = 5.0
+        # gait: the shape of the walk
+        R.feet_air_time = None
+        R.air_time = RewTerm(func=spot_mdp.air_time_reward, weight=5.0,
+                             params={"mode_time": 0.3, "velocity_threshold": 0.5, "asset_cfg": robot, "sensor_cfg": feet})
+        R.gait = RewTerm(func=spot_mdp.GaitReward, weight=10.0,
+                         params={"std": 0.1, "max_err": 0.2, "velocity_threshold": 0.5,
+                                 "synced_feet_pair_names": (("FL_shin", "RR_shin"), ("FR_shin", "RL_shin")),
+                                 "asset_cfg": robot, "sensor_cfg": feet})
+        R.clearance = RewTerm(func=foot_clearance, weight=0.5, params={"asset_cfg": feet_body})   # the dragging back feet
+        # manners
+        R.action_rate_l2 = None
+        R.smooth = RewTerm(func=spot_mdp.action_smoothness_penalty, weight=-1.0)
+        R.air_var = RewTerm(func=spot_mdp.air_time_variance_penalty, weight=-1.0, params={"sensor_cfg": feet})
+        R.lin_vel_z_l2 = None
+        R.ang_vel_xy_l2 = None
+        R.base_motion = RewTerm(func=spot_mdp.base_motion_penalty, weight=-2.0, params={"asset_cfg": robot})
+        R.flat_orientation_l2 = None
+        R.base_orient = RewTerm(func=spot_mdp.base_orientation_penalty, weight=-3.0, params={"asset_cfg": robot})
+        R.slip = RewTerm(func=foot_slip, weight=-0.5, params={"asset_cfg": feet_body, "sensor_cfg": feet})
+        R.joint_pos = RewTerm(func=spot_mdp.joint_position_penalty, weight=-0.7,
+                              params={"stand_still_scale": 5.0, "velocity_threshold": 0.5, "asset_cfg": robot})
+        R.no_salute = RewTerm(func=foot_held_up, weight=-2.0, params={"sensor_cfg": feet})
+        # kept from before: torques, joint acc, joint limits, thigh contacts, -200 on a fall
+
+
+gym.register(id="Mac-Velocity-Spot", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": f"{__name__}:MacSpotEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
                      "default_agent": "rsl_rl"})

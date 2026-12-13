@@ -19,6 +19,7 @@ args = parser.parse_args()
 sys.argv = sys.argv[:1]   # hydra in resolve_task_config reads argv again and chokes on ours
 
 import mac_task  # noqa: E402  registers Mac-Velocity-Flat
+from isaaclab.managers import SceneEntityCfg  # noqa: E402
 from mac_actuator import MacMotor  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
@@ -80,6 +81,13 @@ with launch_simulation(env_cfg, args):
     check("zero action stands", term0 <= term_ok and sag.abs().max() < sag_ok and tilt.max() < tilt_ok,
           f"{term0} terminations, sag {sag.min():.3f}..{sag.max():.3f} m, tilt max {tilt.max():.1f} deg (ok < {tilt_ok}), joint drift {dq:.3f} rad")
     check("zero action finite", bool(torch.isfinite(obs["policy"]).all()), "obs finite")
+    feet = SceneEntityCfg("robot", body_names=["FL_shin", "RR_shin", "FR_shin", "RL_shin"], preserve_order=True)
+    feet.resolve(u.scene)
+    sole = mac_task.foot_state(u, feet)[0][..., 2] - mac_task.FOOT_R
+    if ROUGH:
+        print(f"     foot soles {sole.min():.3f}..{sole.max():.3f} m (rough ground, just a look)")
+    else:
+        check("foot point", bool(sole.abs().max() < 0.01), f"soles {sole.min():.3f}..{sole.max():.3f} m above the floor standing, want ~0")
     print(f"     peak torque holding the stand {peak['t']:.1f} Nm (mac.py stand says ~13 Nm knee)")
 
     # --- 2 + 3: random actions, all DR back on via resets ---

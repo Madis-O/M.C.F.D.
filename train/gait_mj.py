@@ -27,7 +27,7 @@ def walk(act, v_cmd):
     feet = [m.geom(f"{n}_foot").id for n in ("FL", "RR", "FR", "RL")]   # diagonal pairs next to each other
     r_foot = m.geom_size[feet[0]][0]
     last, q_des = np.zeros(12), q0.copy()
-    down, z, rp, slip, peak, lifts = [], [], [], [], np.zeros(4), [[] for _ in feet]
+    down, z, rp, slip, peak, lifts = [], [], [], [[] for _ in feet], np.zeros(4), [[] for _ in feet]
     prev_on = np.ones(4, bool)
     for i in range(int(DUR / m.opt.timestep)):
         R = d.xmat[body].reshape(3, 3)
@@ -54,7 +54,7 @@ def walk(act, v_cmd):
             if on[k]:
                 v = np.zeros(6)
                 mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_GEOM, feet[k], v, 0)
-                slip.append(np.linalg.norm(v[3:5]))
+                slip[k].append(np.linalg.norm(v[3:5]))
         prev_on = on
         down.append(on)
         z.append(d.qpos[2])
@@ -63,7 +63,9 @@ def walk(act, v_cmd):
     sync = np.mean((c[:, 0] == c[:, 1]) & (c[:, 2] == c[:, 3]) & (c[:, 0] != c[:, 2]))   # standing still scores 0 now
     ls = np.concatenate(lifts) if any(lifts) else np.zeros(1)
     rp = np.array(rp)
-    return dict(sync=sync, lift=ls.mean(), lift_sd=ls.std(), slip=np.mean(slip) if slip else 0.0,
+    per_leg = [(np.mean(lifts[k]) if lifts[k] else 0.0, np.mean(slip[k]) if slip[k] else 0.0) for k in range(4)]
+    allslip = np.concatenate([np.array(x) for x in slip if x]) if any(slip) else np.zeros(1)
+    return dict(per_leg=per_leg, sync=sync, lift=ls.mean(), lift_sd=ls.std(), slip=allslip.mean(),
                 bounce=np.std(z), roll=np.sqrt(np.mean(rp[:, 0] ** 2)), pitch=np.sqrt(np.mean((rp[:, 1] - rp[:, 1].mean()) ** 2)),
                 steps=len(ls) / (DUR - SETTLE) / 4)
 
@@ -81,6 +83,7 @@ def main():
             continue
         print(f"  {v * 3.6:4.1f} | {r['sync']:9.2f} | {r['lift'] * 100:5.1f} (+-{r['lift_sd'] * 100:3.1f}) | {r['slip']:8.2f} | "
               f"{r['bounce'] * 100:9.2f} | {r['roll']:8.1f} | {r['pitch']:9.1f} | {r['steps']:4.1f}")
+        print("         per leg lift cm / slip m/s: " + "  ".join(f"{n} {l * 100:4.1f}/{s:4.2f}" for n, (l, s) in zip(("FL", "RR", "FR", "RL"), r["per_leg"])))
 
 
 if __name__ == "__main__":
