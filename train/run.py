@@ -65,9 +65,20 @@ from isaaclab_rl.entrypoints import run_train_cli  # noqa: E402
 
 _step = ManagerBasedRLEnv.step
 _n = [0]
+_bad = [0, 0]   # blown-up env-steps, total env-steps
 def _checked_step(self, action):  # noqa: E302
     out = _step(self, action)
     _n[0] += 1
+    rew = out[1]
+    bad = ~torch.isfinite(rew)
+    if bad.any():
+        # a sim that blew up this step: blew_up() already reset it, only its reward for this one step is junk. zero it, count it
+        _bad[0] += int(bad.sum())
+        rew.nan_to_num_(0.0, 0.0, 0.0)
+        print(f"[run] {int(bad.sum())} env(s) blew up at env step {_n[0]}, total {_bad[0]}", flush=True)
+    _bad[1] += rew.numel()
+    if _bad[0] > 100 and _bad[0] > 1e-4 * _bad[1]:
+        die(f"sims blowing up too often: {_bad[0]} of {_bad[1]} env-steps")
     if _n[0] % NAN_EVERY == 0 and not (torch.isfinite(out[1]).all() and torch.isfinite(out[0]["policy"]).all()):
         die(f"NaN in obs/reward at env step {_n[0]}")
     return out

@@ -2,6 +2,7 @@
 # Stock locomotion velocity env with Mac swapped in: 45 obs (no lin vel, no height scan), 12 joint position actions, Mac's motor, speed curriculum 2.8 -> 4.2 m/s. Registers Mac-Velocity-Flat.
 import gymnasium as gym
 import mujoco
+import torch
 
 from isaaclab.managers import CurriculumTermCfg as CurrTerm
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -36,6 +37,13 @@ def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.9):
     if done > good * w:
         rng.lin_vel_x = (rng.lin_vel_x[0], min(rng.lin_vel_x[1] + step, V_MAX))
     return rng.lin_vel_x[1]
+
+
+def blew_up(env, limit=100.0):
+    """a sim that went numerically bad: NaN anywhere in the state, or joints spinning past 100 rad/s. reset it"""
+    r = env.scene["robot"].data
+    st = torch.cat([r.root_pos_w.torch, r.root_lin_vel_b.torch, r.joint_pos.torch, r.joint_vel.torch], dim=1)
+    return ~torch.isfinite(st).all(dim=1) | (r.joint_vel.torch.abs() > limit).any(dim=1)
 
 
 @configclass
@@ -98,6 +106,7 @@ class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
         # terminations: body on the ground or tipped past ~45 deg
         self.terminations.base_contact.params["sensor_cfg"].body_names = "body"
         self.terminations.bad_orientation = DoneTerm(func=mdp.bad_orientation, params={"limit_angle": 0.8})
+        self.terminations.blew_up = DoneTerm(func=blew_up)   # rough run 1 died on a NaN reward at iter 6677
         # domain randomisation
         self.events.physics_material.params["static_friction_range"] = (0.5, 1.2)
         self.events.physics_material.params["dynamic_friction_range"] = (0.4, 1.0)
