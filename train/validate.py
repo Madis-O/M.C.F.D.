@@ -84,7 +84,7 @@ with launch_simulation(env_cfg, args):
     feet = SceneEntityCfg("robot", body_names=["FL_shin", "RR_shin", "FR_shin", "RL_shin"], preserve_order=True)
     feet.resolve(u.scene)
     sole = mac_task.foot_state(u, feet)[0][..., 2] - mac_task.FOOT_R
-    if "height" in u.reward_manager.active_terms:   # spot task: posture terms should be ~0 on the stand pose
+    if "under_hips" in u.reward_manager.active_terms:   # spot task: posture terms should be ~0 on the stand pose
         hc = u.reward_manager.get_term_cfg("height").params
         herr = mac_task.body_height_feet(u, hc["asset_cfg"], hc["sensor_cfg"]).sqrt()
         uh = mac_task.feet_under_hips(u, hc["asset_cfg"], hc["sensor_cfg"])

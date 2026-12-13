@@ -2,6 +2,7 @@
 # Stock locomotion velocity env with Mac swapped in: 45 obs (no lin vel, no height scan), 12 joint position actions, Mac's motor, speed curriculum 2.8 -> 4.2 m/s. Registers Mac-Velocity-Flat.
 import gymnasium as gym
 import mujoco
+import os
 import torch
 
 from isaaclab.managers import CurriculumTermCfg as CurrTerm
@@ -378,6 +379,12 @@ def body_height_feet(env, asset_cfg, sensor_cfg):
     return torch.square(h - mac.hip_height())
 
 
+def body_height_up(env, asset_cfg, sensor_cfg, std=0.05):
+    """same height as body_height_feet but as a bounded reward, 1 at stand height. -150 l2 was invisible next to
+    spot's +22 of positive weights (0.35 m only cost 0.5)"""
+    return torch.exp(-body_height_feet(env, asset_cfg, sensor_cfg) / std**2)
+
+
 HIP_X = torch.tensor([mac.HIP_X, -mac.HIP_X, mac.HIP_X, -mac.HIP_X])   # feet order FL RR FR RL
 
 
@@ -411,8 +418,8 @@ def moving_air_time(env, gate_std, mode_time, velocity_threshold, asset_cfg, sen
     return spot_mdp.air_time_reward(env, asset_cfg, sensor_cfg, mode_time, velocity_threshold) * move_gate(env, gate_std)
 
 
-def moving_clearance(env, gate_std, asset_cfg):
-    return foot_clearance(env, asset_cfg) * move_gate(env, gate_std)
+def moving_clearance(env, gate_std, asset_cfg, std=0.05):
+    return foot_clearance(env, asset_cfg, std=std) * move_gate(env, gate_std)
 
 
 @configclass
@@ -456,6 +463,26 @@ class MacSpotEnvCfg(MacRoughEnvCfg):
         # posture: walk tall, legs under the body (spot run 1 crouched + splayed its rear legs)
         R.height = RewTerm(func=body_height_feet, weight=-150.0, params={"asset_cfg": feet_body, "sensor_cfg": feet})
         R.under_hips = RewTerm(func=feet_under_hips, weight=-10.0, params={"asset_cfg": feet_body, "sensor_cfg": feet})
+        # MAC_ABL=flat,nodr,posture10,no_<term>+<term>: short what-causes-it tests, comma separated. empty = the real task
+        abl = os.environ.get("MAC_ABL", "").split(",")
+        if "flat" in abl:
+            self.scene.terrain.terrain_type = "plane"
+            self.scene.terrain.terrain_generator = None
+            self.curriculum.terrain_levels = None
+        if "nodr" in abl:
+            self.scene.robot = mac_asset.robot_cfg()
+            for e in ("push_robot", "add_base_mass", "base_com", "base_external_force_torque"):
+                setattr(self.events, e, None)
+        for a in abl:   # no_gait+air_time drops those reward terms
+            if a.startswith("no_"):
+                for t in a[3:].split("+"):
+                    setattr(R, t, None)
+        if "kp80" in abl:   # gemini's test: are KP 400 / KD 10 so stiff it braces? isaac-only, mac.py untouched
+            self.scene.robot.actuators["legs"].stiffness = 80.0
+            self.scene.robot.actuators["legs"].damping = 2.0
+        if "posture10" in abl:
+            R.height.weight *= 10
+            R.under_hips.weight *= 10
         # kept from before: torques, joint acc, joint limits, thigh contacts, -200 on a fall
 
 
@@ -472,4 +499,45 @@ class MacSymPPORunnerCfg(MacPPORunnerCfg):
 
 gym.register(id="Mac-Velocity-Spot", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
              kwargs={"env_cfg_entry_point": f"{__name__}:MacSpotEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacSymPPORunnerCfg",
+                     "default_agent": "rsl_rl"})
+
+
+@configclass
+class MacSoftEnvCfg(MacRoughEnvCfg):
+    """the rough recipe that walked tall (8700), with KP 80 / KD 2 like spot/anymal instead of 400/10.
+    spot recipe on top of 400/10 crouched + braced the rear legs, KP 80 alone halved the falls"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.robot.actuators["legs"].stiffness = 80.0
+        self.scene.robot.actuators["legs"].damping = 2.0
+
+
+gym.register(id="Mac-Velocity-Soft", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": f"{__name__}:MacSoftEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacSymPPORunnerCfg",
+                     "default_agent": "rsl_rl"})
+
+
+@configclass
+class MacNightEnvCfg(MacSpotEnvCfg):
+    """spot recipe + gemini's 4 changes: KP 80, flat first, 0.2 s stance/swing, posture terms that actually count.
+    300-iteration tests: KP 80 cut falls 58-75% -> 17%, every recipe still crouches that early"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.robot.actuators["legs"].stiffness = 80.0
+        self.scene.robot.actuators["legs"].damping = 2.0
+        # flat first like the run that ended up walking tall. rough comes after
+        self.scene.terrain.terrain_type = "plane"
+        self.scene.terrain.terrain_generator = None
+        self.curriculum.terrain_levels = None
+        R = self.rewards
+        R.air_time.params["mode_time"] = 0.2   # 0.3 s stance at 10 km/h = 0.83 m stroke, legs reach 0.57 m
+        R.clearance.params["std"] = 0.008      # 0.05: a 5 cm lift kept 95% of the reward, 10 cm only 5% more
+        R.height = RewTerm(func=body_height_up, weight=2.5, params=R.height.params)
+        R.under_hips.weight = -35.0            # -10: a rear foot parked 17 cm back cost 0.3 out of +22
+
+
+gym.register(id="Mac-Velocity-Night", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": f"{__name__}:MacNightEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacSymPPORunnerCfg",
                      "default_agent": "rsl_rl"})

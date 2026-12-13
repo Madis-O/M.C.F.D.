@@ -12,6 +12,8 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "sim"))
 import mac  # noqa: E402
+if os.environ.get("MAC_KP"):   # play a policy trained with other gains (MAC_KP=80,2). mac.py itself stays at its own KP/KD
+    mac.KP, mac.KD = (float(x) for x in os.environ["MAC_KP"].split(","))
 
 SEG = 4.0                         # s per speed segment
 DECIM = 20                        # 1 ms physics, 50 Hz policy, same as Isaac
