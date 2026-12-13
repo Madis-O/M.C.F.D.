@@ -1,0 +1,7 @@
+numpy
+scipy
+pyamg       # AMG preconditioner for the PCG
+scikit-image # marching cubes
+trimesh
+fast-simplification  # trimesh decimation, only for render.py
+matplotlib

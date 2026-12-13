@@ -1,0 +1,4 @@
+# run output, only the meshes + pictures get committed
+out/*
+!out/*.stl
+!out/*.png
