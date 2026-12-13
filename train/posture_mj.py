@@ -1,7 +1,7 @@
 #posture_mj.py  Body height, pitch and where the feet land vs their hips
 # Walks a checkpoint straight in plain MuJoCo: crouch, nose up/down, and feet propped behind the hips show up here. CPU only.
 # usage (from MCFD/train): uv run --project ../../IsaacLab --extra importers python posture_mj.py <model.pt> <speed m/s>
-
+import os, sys, numpy as np, mujoco
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from play_mj import policy, JOINTS, mac
 ck, v = sys.argv[1], float(sys.argv[2])
