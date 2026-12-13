@@ -1,0 +1,2 @@
+mujoco<3.4  # 3.3.x is the last with a wheel for the system python 3.9, bump when you move to a newer python
+numpy
