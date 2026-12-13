@@ -45,11 +45,13 @@ def motor_power(env):
     return (r.applied_torque.torch * r.joint_vel.torch).clamp(min=0).sum(dim=1)
 
 
-def blew_up(env, limit=100.0):
-    """a sim that went numerically bad: NaN anywhere in the state, or joints spinning past 100 rad/s. reset it"""
+def blew_up(env, limit=60.0, v_body=20.0):
+    """a sim that went numerically bad: NaN anywhere, joints past 60 rad/s (motor tops out at 30) or the body past 20 m/s. reset it
+    100 rad/s was too late, one env got to huge-but-finite numbers first and poisoned the PPO update (std < 0 crash, rough run 2)"""
     r = env.scene["robot"].data
     st = torch.cat([r.root_pos_w.torch, r.root_lin_vel_b.torch, r.joint_pos.torch, r.joint_vel.torch], dim=1)
-    return ~torch.isfinite(st).all(dim=1) | (r.joint_vel.torch.abs() > limit).any(dim=1)
+    return (~torch.isfinite(st).all(dim=1) | (r.joint_vel.torch.abs() > limit).any(dim=1)
+            | (r.root_lin_vel_b.torch.norm(dim=1) > v_body))
 
 
 @configclass
@@ -84,6 +86,8 @@ class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.scene.robot = mac_asset.robot_cfg(min_delay=0, max_delay=round(LATENCY / SIM_DT))
         # obs: 3 ang vel + 3 gravity + 3 cmd + 12 pos + 12 vel + 12 last action = 45
         self.observations.policy.base_lin_vel = None
+        for term in ("base_ang_vel", "projected_gravity", "velocity_commands", "joint_pos", "joint_vel", "actions"):
+            getattr(self.observations.policy, term).clip = (-100.0, 100.0)   # legged_gym style, a blown-up env can't feed 1e9s into PPO
         self.observations.policy.height_scan = None
         # actions: offsets around the stand pose
         self.actions.joint_pos.scale = 0.25
