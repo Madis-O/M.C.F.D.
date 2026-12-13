@@ -1,6 +1,6 @@
 #play_mj.py  Watch a trained Mac policy in plain MuJoCo (mac.py), CPU only
 # Loads an rsl_rl checkpoint, rebuilds the same 45 obs Isaac feeds it, drives mac.drive at 1 kHz, policy at 50 Hz. Renders a gif and prints speed per segment. Doubles as a sim2sim check.
-# NOT while training runs: the GL renderer on the same GPU crashed a training run once (driver fault). usage (from MCFD/train): uv run --project ../../IsaacLab --extra importers python play_mj.py <model.pt> [out.gif] [speeds m/s comma list]
+# render after training, not during, keeps the GPU to itself. usage (from MCFD/train): uv run --project ../../IsaacLab --extra importers python play_mj.py <model.pt> [out.gif] [speeds m/s comma list]
 import os
 import sys
 import numpy as np

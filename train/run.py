@@ -73,6 +73,11 @@ def _checked_step(self, action):  # noqa: E302
     return out
 ManagerBasedRLEnv.step = _checked_step  # noqa: E305
 
+# keep Windows out of Modern Standby while we train. going to standby mid-CUDA killed the driver twice (13 Dec).
+# just a per-process request like a video player makes, gone when this exits. no power settings touched
+if os.name == "nt":
+    import ctypes
+    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001 | 0x00000002)   # CONTINUOUS | SYSTEM | DISPLAY
 threading.Thread(target=clock, daemon=True).start()
 threading.Thread(target=gpu_watch, daemon=True).start()
 args = ["--rl_library", "rsl_rl", "--task", "Mac-Velocity-Flat", "--max_iterations", ITERS, "--num_envs", ENVS, "--seed", "1"]
