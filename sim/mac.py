@@ -40,6 +40,7 @@ if GEN:  # topopt frame replaces frame + cage, legs get the real parts
 AB_OFFSET = 0.06          # sideways offset ab/ad to hip plane
 TAU_MAX = 60.0            # Nm peak at the joint (6:1 * ~10 Nm at the motor)
 W_MAX = 30.0              # rad/s joint no-load speed. spec motor (570 rpm at 6:1) is ~9.9, V1 all-out is ~30
+W_SPEC = 570 * 2 * np.pi / 60 / 6   # rad/s, that spec motor at the joint. the sprint test runs both
 JOINT_TORQUE = TAU_MAX
 KP, KD = 400.0, 10.0
 ARMATURE = 0.02           # reflected rotor inertia guess, kg m^2 at the joint

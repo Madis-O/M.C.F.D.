@@ -25,7 +25,7 @@ LATENCY = 0.020                    # s, max action latency
 V_START, V_MAX = 2.8, 4.2          # 10 km/h first, 15 km/h stretch
 
 
-def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.9):   # 0.9 with std 1.0 = within ~0.3 m/s
+def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.9, v_max=V_MAX):   # 0.9 with std 1.0 = within ~0.3 m/s
     """push the forward speed range up once tracking is decent. legged_gym style"""
     if not isinstance(env_ids, slice) and len(env_ids) == 0:   # first reset hands over a slice for everyone
         return V_START
@@ -35,8 +35,14 @@ def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.9):
     w = env.reward_manager.get_term_cfg(term).weight
     done = env.reward_manager._episode_sums[term][env_ids].mean() / env.max_episode_length_s
     if done > good * w:
-        rng.lin_vel_x = (rng.lin_vel_x[0], min(rng.lin_vel_x[1] + step, V_MAX))
+        rng.lin_vel_x = (rng.lin_vel_x[0], min(rng.lin_vel_x[1] + step, v_max))
     return rng.lin_vel_x[1]
+
+
+def motor_power(env):
+    """mechanical power the motors put in, W. only the pushing part, braking doesn't come back as charge here"""
+    r = env.scene["robot"].data
+    return (r.applied_torque.torch * r.joint_vel.torch).clamp(min=0).sum(dim=1)
 
 
 def blew_up(env, limit=100.0):
@@ -192,3 +198,35 @@ gym.register(
         "default_agent": "rsl_rl",
     },
 )
+
+
+V_SPRINT = 7.0                     # 25 km/h. open ended on purpose, we want to see where it tops out
+
+
+@configclass
+class MacSprintEnvCfg(MacFlatEnvCfg):
+    """flat, mostly straight ahead, speed curriculum up to 25 km/h, mild energy penalty so it doesn't buy speed with waste"""
+    w_max = None
+
+    def __post_init__(self):
+        super().__post_init__()
+        r = self.commands.base_velocity.ranges
+        r.lin_vel_x, r.lin_vel_y, r.ang_vel_z = (0.0, V_START), (-0.3, 0.3), (-0.5, 0.5)
+        self.commands.base_velocity.rel_heading_envs = 0.0
+        self.commands.base_velocity.rel_standing_envs = 0.02
+        self.commands.base_velocity.resampling_time_range = (6.0, 10.0)
+        self.curriculum.speed = CurrTerm(func=speed_levels, params={"v_max": V_SPRINT})
+        self.rewards.motor_power = RewTerm(func=motor_power, weight=-1.0e-4)   # ~1 kW sprinting costs ~0.1/s vs 1.5 for tracking
+        if self.w_max:
+            self.scene.robot = mac_asset.robot_cfg(min_delay=0, max_delay=round(LATENCY / SIM_DT), w_max=self.w_max)
+
+
+@configclass
+class MacSprintSpecEnvCfg(MacSprintEnvCfg):
+    w_max = mac.W_SPEC                 # the spec motor, ~9.9 rad/s instead of 30
+
+
+for _id, _cfg in (("Mac-Velocity-Sprint", "MacSprintEnvCfg"), ("Mac-Velocity-Sprint-Spec", "MacSprintSpecEnvCfg")):
+    gym.register(id=_id, entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+                 kwargs={"env_cfg_entry_point": f"{__name__}:{_cfg}", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
+                         "default_agent": "rsl_rl"})

@@ -59,7 +59,7 @@ def stand_pose():
     return {".*_ab": 0.0, ".*_hip": hip, ".*_knee": knee}
 
 
-def robot_cfg(min_delay=0, max_delay=0):
+def robot_cfg(min_delay=0, max_delay=0, w_max=None):   # w_max: joint no-load speed, default mac.W_MAX
     path, _ = export()
     return ArticulationCfg(
         prim_path="{ENV_REGEX_NS}/Robot",
@@ -81,7 +81,7 @@ def robot_cfg(min_delay=0, max_delay=0):
                 stiffness=mac.KP,
                 damping=mac.KD,
                 actuator_effort_limit=mac.TAU_MAX,
-                actuator_velocity_limit=mac.W_MAX,
+                actuator_velocity_limit=w_max or mac.W_MAX,
                 armature=mac.ARMATURE,
                 min_delay=min_delay,
                 max_delay=max_delay,
