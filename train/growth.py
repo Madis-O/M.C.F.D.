@@ -19,6 +19,7 @@ COURSE = [((0, 0, 0), 2.0, "stand"), ((1.4, 0, 0), 3.0, "walk"), ((2.8, 0, 0), 4
           ((-1.0, 0, 0), 3.0, "reverse"), ((0, 0, 1.5), 3.0, "spin")]   # (vx, vy, yaw rate), seconds, name
 SHOVE_AT, SHOVE = 7.5, 1.0                        # s, m/s sideways
 DECIM = 20
+TERRAIN = os.environ.get("TERRAIN", "")   # TERRAIN=stairs or blocks
 FFMPEG = glob.glob(os.path.join(HERE, "..", ".venv", "Lib", "site-packages", "imageio_ffmpeg", "binaries", "ffmpeg*.exe"))
 
 
@@ -31,7 +32,11 @@ def font(size):
 
 def clip(label, ck, frame_dir, n0):
     act = policy(ck)
-    m, d = mac.load()
+    if TERRAIN:
+        import terrain_mj
+        m, d = terrain_mj.load(TERRAIN)
+    else:
+        m, d = mac.load()
     d.qpos[2] = mac.hip_height() + 0.02
     mujoco.mj_forward(m, d)
     qa = np.array([m.joint(j).qposadr[0] for j in JOINTS])

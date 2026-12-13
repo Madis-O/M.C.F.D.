@@ -15,11 +15,16 @@ EPS = int(sys.argv[2]) if len(sys.argv) > 2 else 40
 V_TOP = float(sys.argv[3]) if len(sys.argv) > 3 else 2.8
 PUSH = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
 EP_S, DECIM = 20.0, 20
+TERRAIN = os.environ.get("TERRAIN", "")   # TERRAIN=blocks for rough ground
 CLEAN = os.environ.get("CLEAN", "")   # comma list of knobs to switch off: mu,motor,lag,side  (to find what tips it)
 
 
 def episode(act, rng):
-    m, d = mac.load()
+    if TERRAIN:
+        import terrain_mj
+        m, d = terrain_mj.load(TERRAIN, seed=int(rng.integers(1 << 30)))
+    else:
+        m, d = mac.load()
     d.qpos[2] = mac.hip_height() + 0.02
     mu = rng.uniform(0.4, 1.0)
     mu = 1.0 if "mu" in CLEAN else mu
@@ -47,7 +52,7 @@ def episode(act, rng):
             t = i * m.opt.timestep
             R = d.xmat[body].reshape(3, 3)
             g = R.T @ [0, 0, -1.0]
-            if g[2] > -0.7 or d.xpos[body][2] < 0.2:
+            if g[2] > -0.7 or d.xpos[body][2] < 0.2:   # on blocks the body sits higher, 0.2 still means lying down
                 return t, mu, strength, lag, cmd[0]
             if i % DECIM == 0:
                 obs = np.concatenate([d.qvel[3:6], g, cmd, d.qpos[qa] - q0, d.qvel[da], last])
@@ -75,7 +80,7 @@ def main():
         t, mu, s, lag, v = episode(act, rng)
         if t is not None:
             falls.append(f"  ep {e:3d}: fell at {t:4.1f} s  (cmd {v:.1f} m/s, friction {mu:.2f}, motor {s:.2f}, lag {lag} ms)")
-    print(f"{os.path.basename(CK)}: {len(falls)}/{EPS} falls, {EP_S:.0f} s each, speed up to {V_TOP} m/s, shoves +-{PUSH} m/s every 3-6 s")
+    print(f"{os.path.basename(CK)}: {len(falls)}/{EPS} falls on {TERRAIN or 'flat'}, {EP_S:.0f} s each, speed up to {V_TOP} m/s, shoves +-{PUSH} m/s every 3-6 s")
     print("\n".join(falls) if falls else "  no falls")
 
 
