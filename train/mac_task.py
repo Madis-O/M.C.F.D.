@@ -169,8 +169,8 @@ class MacRoughEnvCfg(MacFlatEnvCfg):
         self.rewards.base_height_l2 = None
         # stairs and box edges make more contacts per foot
         mj = self.sim.physics.newton_mjwarp
-        mj.solver_cfg.njmax = 300
-        mj.solver_cfg.nconmax = 100
+        mj.solver_cfg.njmax = 500    # 300 overflowed within a minute on stairs
+        mj.solver_cfg.nconmax = 150
 
 
 gym.register(
