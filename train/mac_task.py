@@ -24,7 +24,7 @@ LATENCY = 0.020                    # s, max action latency
 V_START, V_MAX = 2.8, 4.2          # 10 km/h first, 15 km/h stretch
 
 
-def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.8):
+def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.9):   # 0.9 with std 1.0 = within ~0.3 m/s
     """push the forward speed range up once tracking is decent. legged_gym style"""
     if not isinstance(env_ids, slice) and len(env_ids) == 0:   # first reset hands over a slice for everyone
         return V_START
@@ -39,6 +39,8 @@ def speed_levels(env, env_ids, term="track_lin_vel_xy_exp", step=0.1, good=0.8):
 @configclass
 class MacRewards(RewardsCfg):
     base_height_l2 = RewTerm(func=mdp.base_height_l2, weight=-10.0, params={"target_height": mac.hip_height() + 0.02})
+    # without this every step is net negative so flipping over early is the "best" policy. first run learned exactly that
+    termination = RewTerm(func=mdp.is_terminated, weight=-200.0)
 
 
 @configclass
@@ -80,7 +82,11 @@ class MacFlatEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.rewards.dof_pos_limits.weight = -1.0
         self.rewards.feet_air_time.weight = 0.25
         self.rewards.feet_air_time.params["sensor_cfg"].body_names = ".*_shin"   # foot sphere sits on the shin body
-        self.rewards.feet_air_time.params["threshold"] = 0.3
+        self.rewards.feet_air_time.params["threshold"] = 0.1   # trot period ~0.2 s so a swing is ~0.1 s. 0.3 punished every real step
+        # std 0.5 is for 1 m/s dogs. at 2.8 m/s commands that gives no gradient and standing still wins
+        self.rewards.track_lin_vel_xy_exp.weight = 1.5
+        self.rewards.track_lin_vel_xy_exp.params["std"] = 1.0
+        self.rewards.dof_acc_l2.weight = -1.0e-7               # was the biggest penalty, light legs spin up fast
         self.rewards.undesired_contacts.params["sensor_cfg"].body_names = ".*_thigh"
         # terminations: body on the ground or tipped past ~45 deg
         self.terminations.base_contact.params["sensor_cfg"].body_names = "body"
