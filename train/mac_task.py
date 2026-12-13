@@ -234,3 +234,47 @@ for _id, _cfg in (("Mac-Velocity-Sprint", "MacSprintEnvCfg"), ("Mac-Velocity-Spr
     gym.register(id=_id, entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
                  kwargs={"env_cfg_entry_point": f"{__name__}:{_cfg}", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
                          "default_agent": "rsl_rl"})
+
+
+V_CLEAN, V_FREE = 2.8, 4.2         # gait rules full strength up to 10 km/h, faded out by 15 km/h
+
+
+def clean_fade(env, command_name="base_velocity"):
+    """1 when cruising, 0 near top speed. sprinting and scrambling may get scrappy, walking may not"""
+    v = env.command_manager.get_command(command_name)[:, :2].norm(dim=1)
+    return ((V_FREE - v) / (V_FREE - V_CLEAN)).clamp(0, 1) * (v > 0.1)
+
+
+def trot_sync(env, sensor_cfg, command_name="base_velocity"):
+    """diagonal pairs land and lift together, the pairs opposite each other. feet in order FL RR FR RL"""
+    c = env.scene.sensors[sensor_cfg.name].data.current_contact_time.torch[:, sensor_cfg.body_ids] > 0
+    ok = (c[:, 0] == c[:, 1]).float() + (c[:, 2] == c[:, 3]).float() + (c[:, 0] != c[:, 2]).float()
+    return ok / 3 * clean_fade(env, command_name)
+
+
+@configclass
+class MacCleanEnvCfg(MacRoughEnvCfg):
+    """rough terrain + Spot-ish manners: diagonal trot, even steps, no foot slip, calm body, legs under it"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        feet = SceneEntityCfg("contact_forces", body_names=["FL_shin", "RR_shin", "FR_shin", "RL_shin"], preserve_order=True)
+        R = self.rewards
+        R.trot_sync = RewTerm(func=trot_sync, weight=0.5, params={"sensor_cfg": feet})
+        R.feet_even = RewTerm(func=mdp.feet_air_time_variance, weight=-1.0,
+                              params={"command_name": "base_velocity", "sensor_cfg": feet})
+        R.feet_slide = RewTerm(func=mdp.feet_slide, weight=-0.25,
+                               params={"sensor_cfg": feet, "asset_cfg": SceneEntityCfg("robot", body_names=feet.body_names, preserve_order=True)})
+        R.legs_under = RewTerm(func=mdp.joint_deviation_l1, weight=-0.2,
+                               params={"asset_cfg": SceneEntityCfg("robot", joint_names=".*_ab")})
+        R.feet_air_time.params["threshold"] = 0.15    # a bit longer, proper steps instead of tapping
+        R.lin_vel_z_l2.weight = -4.0                  # no bouncing
+        R.ang_vel_xy_l2.weight = -0.2                 # no rocking
+        R.flat_orientation_l2.weight = -5.0
+        R.action_rate_l2.weight = -0.02               # smoother joints
+        R.dof_acc_l2.weight = -2.5e-7
+
+
+gym.register(id="Mac-Velocity-Clean", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": f"{__name__}:MacCleanEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacPPORunnerCfg",
+                     "default_agent": "rsl_rl"})
