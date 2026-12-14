@@ -541,3 +541,20 @@ class MacNightEnvCfg(MacSpotEnvCfg):
 gym.register(id="Mac-Velocity-Night", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
              kwargs={"env_cfg_entry_point": f"{__name__}:MacNightEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacSymPPORunnerCfg",
                      "default_agent": "rsl_rl"})
+
+
+@configclass
+class MacNightRoughEnvCfg(MacNightEnvCfg):
+    """night recipe on the rough terrain + curriculum again. night 21000: 0/160 falls flat, 32/60 on blocks"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        rough = MacSpotEnvCfg()   # spot cfg still has the rough generator and terrain curriculum, take them back
+        self.scene.terrain.terrain_type = rough.scene.terrain.terrain_type
+        self.scene.terrain.terrain_generator = rough.scene.terrain.terrain_generator
+        self.curriculum.terrain_levels = rough.curriculum.terrain_levels
+
+
+gym.register(id="Mac-Velocity-NightRough", entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
+             kwargs={"env_cfg_entry_point": f"{__name__}:MacNightRoughEnvCfg", "rsl_rl_cfg_entry_point": f"{__name__}:MacSymPPORunnerCfg",
+                     "default_agent": "rsl_rl"})
