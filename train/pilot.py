@@ -3,7 +3,7 @@
 # hold PS = wake up + stand, tap PS = sit down + off, Triangle = kill, R2 = forward, L2 = backward, left stick = turn.
 # pad drops out = Mac sits down by itself (~5 s). Options = respawn, sim only. no pad -> arrow keys + space, no safety stuff.
 # usage (from MCFD/train): MAC_KP=80,2 uv run --project ../../IsaacLab --extra importers python pilot.py keep/mac_rough_23700_kp80.pt
-# TERRAIN=blocks or stairs for rough ground. don't run it while training, the viewer wants the GPU too
+# TERRAIN=playground for the test lap, blocks or stairs for plain rough ground. don't run it while training, the viewer wants the GPU too
 import os
 import sys
 import time
