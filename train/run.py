@@ -92,6 +92,10 @@ ManagerBasedRLEnv.step = _checked_step  # noqa: E305
 if os.name == "nt":
     import ctypes
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001 | 0x00000002)   # CONTINUOUS | SYSTEM | DISPLAY
+    if os.environ.get("MAC_BLACK"):   # black screen for the OLED, dies with this process (blackout.pyw watches our pid)
+        import subprocess
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        subprocess.Popen([pyw, os.path.join(os.path.dirname(os.path.abspath(__file__)), "blackout.pyw"), str(os.getpid())])
 threading.Thread(target=clock, daemon=True).start()
 threading.Thread(target=gpu_watch, daemon=True).start()
 TASK = os.environ.get("MAC_TASK", "Mac-Velocity-Flat")   # MAC_TASK=Mac-Velocity-Rough for the bumpy one
