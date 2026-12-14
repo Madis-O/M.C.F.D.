@@ -13,9 +13,12 @@ Phase 3, what Mac costs and what V1 actually is. See specs/mac-v1.md. All approx
 **Q:** So what's V1 and what's V2?  
 **A:** V1 is the paper dog, no budget cap, built around what we want: ~25 kg, ~40-50 Nm joints, 6:1, 24 V. V2 is the realistic one that actually gets built: cheap Alibaba drone motors, a sample bench-tested first before ordering twelve, probably smaller and lighter, 48 V once it proves itself.
 
+**Q:** Do we pin V1 to a real motor or to a requirement?  
+**A:** A seems good. Spec it by requirement: ~7.5 Nm peak at the motor, ~100 mm wide pancake, ~0.5 kg, low KV, 24 V. One real motor as a reference only (MN8014 gives ~30 Nm at the joint, MN8017 maybe ~36, so I need a wider stator than both). It's paper anyway, V2 picks a real part from what's cheap and tested.
 
 ## //Locked in for Mac rn
 - V1 = paper design, no budget cap, what we want
 - V2 = realistic buildable version, budget-aware
 - ~25 kg holds on paper with one battery (~20 kg sum + ~25% margin), second pack pushes it to ~27 kg
 - V2 motor idea: cheap Alibaba drone motors (BE8108 class, ~77-100 EUR), order one sample and bench test it first
+- V1 motor is a requirement, not a part: ~7.5 Nm peak, ~100 mm pancake, ~0.5 kg, low KV, 24 V

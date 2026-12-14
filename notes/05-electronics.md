@@ -16,6 +16,12 @@ Phase 3, the brain, buffer, kill switch and the controls for this shit. See spec
 **Q:** How do I drive him?  
 **A:** Typical left stick is turning and L2 is backwards R2 is forwards. Just analog it with the L2 R2, they have gradual response. And we need a gradual buildup to speed cus if i full launch from standstill itll just run full speed at standstill, causing instability. So a ramp. Sidestep can wait.
 
+**Q:** Which driver board do the motors get?  
+**A:** Hmmm lets sit loosely. But for now the MIT Mini Cheetah driver, as its better reference. Open source, STM32 plus a gate driver chip, one per motor on the CAN bus. Nothing hard locked, V2 might go off-the-shelf FOC (ODrive, moteus, VESC style) since that's the more realistic route.
+**Q:** Last resort, does Mac get a physical power cut or software kill only?  
+**A:** A cus i recall Cheetah 3 also having it. Big physical switch on the back that cuts the main battery from the motors. Pi and ESP32 stay on their own battery so the Pi still shuts down clean. Cutting motor power drops the legs limp, so it's the last resort after triangle's controlled sit. Stanford Doggo does the same, a relay between the batteries and the power board with a push button.
+**Q:** Where does the speed stage cap (walk, trot, full send) get set?  
+**A:** B. Change it live with the D-pad, up and down. The stage caps what a full squeeze of R2 means. A mis-press mid-run could bump the stage, so I suppose have safety guards. Hold up for 3 s to go up a stage. Going down is a quick tap, since the D-pad sits under the same thumb that steers and slowing down is always safe.
 
 ## //Locked in for Mac rn
 - Pi 4 brain for v1, Orin Nano later
@@ -23,3 +29,6 @@ Phase 3, the brain, buffer, kill switch and the controls for this shit. See spec
 - Triangle = kill (sit then limp), PS button = arm and safe shutdown
 - Link lost = sit in ~0.3-0.5 s, shutdown after
 - R2/L2 analog drive, left stick turns, speed ramps up gradually
+- V1 driver reference: MIT Mini Cheetah open source driver, loosely. V2 may go off-the-shelf FOC
+- Physical power cut on the back (battery to motors only), last resort after triangle
+- Speed stage (walk, trot, full send) changed live with the D-pad, hold up 3 s to go up, quick tap down to go down
