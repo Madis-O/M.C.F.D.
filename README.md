@@ -4,11 +4,11 @@
 
 My own robot dog. Paper design for now, real if the budget lets me. Minimum goal: it walks. Everything after that is iteration.
 
-Every structural part is grown by my own topology optimiser instead of drawn by hand, then the whole dog gets taught to walk with RL in sim. Still a work in progress so bear with me !!
+Every structural part is grown by [HEPHAESTUS](https://github.com/Madis-O/HEPHAESTUS) (my own generative engineering engine) instead of drawn by hand, then the whole dog gets taught to walk with RL in sim. Still a work in progress so bear with me !!
 
-![Mac in sim with his generated parts on: walking, crab walk, junk field, 10 cm stairs](media/mac.gif)
+![Mac in sim with his HEPHAESTUS parts on: walking, crab walk, junk field, 10 cm stairs](media/mac.gif)
 
-*Trained policy, plain MuJoCo, no cherry picking. Those are the actual topopt parts, not concept art. Blind, no camera, it feels the stairs with its feet.*
+*Trained policy, plain MuJoCo, no cherry picking. Those are the actual HEPHAESTUS parts, not concept art. Blind, no camera, it feels the stairs with its feet.*
 
 ## The Idea
 
@@ -32,7 +32,8 @@ Not reinventing the wheel. Nobody compiles their own kernel, Linux is layered, s
 
 Three pieces that feed each other: parts -> sim -> walking policy -> me driving it with a DualSense.
 
-- `gen/`: grows the body frame, thighs, shins and ab/ad brackets. My own SIMP solver (PCG + AMG), smooth STLs out
+- [HEPHAESTUS](https://github.com/Madis-O/HEPHAESTUS): grows the body frame, thighs, shins and ab/ad brackets
+- `gen/`: the first try at that, a plain python SIMP solver (PCG + AMG). Ancient now, kept for the sim masses
 - `sim/`: MuJoCo model of Mac built from a handful of numbers, masses come straight from the STLs
 - `train/`: RL walking in Isaac Lab (Newton / MuJoCo-Warp, headless, fits in 12 GB), rsl_rl PPO
 - `train/pilot.py`: drop into the MuJoCo viewer and drive him yourself
@@ -41,16 +42,18 @@ No real hardware yet, no motor picked (100x40 mm pancake placeholder), and the s
 
 ## Parts
 
-Fill a box with aluminium, push the real loads through it (stand, brake, push, sideways knock), delete whatever isn't carrying anything. Knee is driven by a 4-bar pushrod from the hip, so the thigh only takes bending (`gen/linkage.py`).
+Fill a box with aluminium, push the real loads through it (stand, brake, push, sideways knock), delete whatever isn't carrying anything. All grown in HEPHAESTUS, 2-2.5 mm voxels, checked on its own FEA. Knee is driven by a 4-bar pushrod from the hip, so the thigh only takes bending (`gen/linkage.py`).
 
 | Part | Mass | Worst case safety factor |
 |---|---|---|
-| Body frame (v2) | 2.58 kg | 28 (still way overbuilt) |
-| Thigh (v2) | 0.55 kg | 3.0 (knock) |
-| Shin | 0.20 kg | 2.5 |
-| Ab/ad bracket | 0.25 kg | 4.8 |
+| Body frame | 4.64 kg | 1.8 (sideways knock) |
+| Thigh | 0.58 kg | 2.7 |
+| Shin | 0.28 kg | 2.5 |
+| Ab/ad bracket | 0.47 kg | 6.3 |
 
-Whole dog comes out at 25.6 kg. The 230 MPa yield and the load cases are my guesses, no fatigue or buckling checks yet.
+Body loads have no 3x design factor in them yet, so that 1.8 is thinner than it looks. No fatigue or buckling checks either.
+
+Heads up: the sim (and the policy in the gif) still runs on the old `gen/` masses, 25.6 kg. With these parts he's ~29 kg, so the HEPHAESTUS meshes are looks only for now until I retrain on the real numbers.
 
 ## Walking
 
@@ -93,7 +96,7 @@ python -m venv .venv
 .venv\Scripts\pip install -r sim/requirements.txt -r gen/requirements.txt
 ```
 
-Isaac Lab: their "automatic setup with uv" install, Newton backend. Then `pygame` (DualSense) and `fast-simplification` (renders) into that env.
+Isaac Lab: their "automatic setup with uv" install, Newton backend. Then `pygame` into that env for the DualSense. The gif (`train/reel.py`) wants HEPHAESTUS cloned next to this repo too, it grabs the part meshes from there.
 
 ## Quick start
 
@@ -111,7 +114,7 @@ Trained policies aren't in the repo (checkpoints stay local), so train your own 
 
 ## Layout
 
-- `gen/`: topology optimiser, mesher, stress checks, part setups
+- `gen/`: first gen topology optimiser, mesher, stress checks, the 4-bar knee
 - `sim/`: MuJoCo model, stand test, open loop trot
 - `train/`: Isaac Lab env, rewards, training, MuJoCo checks, pilot, playground
 - `media/`: the gif up top

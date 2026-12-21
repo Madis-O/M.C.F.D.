@@ -12,7 +12,7 @@ from growth import font
 
 W, H, FPS = 480, 270, 15
 # label, spawn x/y, heading (rad), command vx vy, seconds, camera azimuth, camera spin deg/s
-CUTS = [("Mac, topopt parts on", -1.0, 0.0, 0.0, 0.0, 0.0, 5.0, 90, 60),
+CUTS = [("Mac, HEPHAESTUS parts on", -1.0, 0.0, 0.0, 0.0, 0.0, 5.0, 90, 60),
         ("walking, 5 km/h", -1.0, 0.0, 0.0, 1.4, 0.0, 4.5, 100),
         ("crab walk", 0.0, 2.0, 0.0, 0.0, -0.8, 4.0, 180),
         ("junk field", 2.0, -7.0, 0.0, 1.2, 0.0, 5.0, 120),
@@ -58,7 +58,12 @@ def main():
     act = policy(sys.argv[1])
     xml = parts_mj.mjcf()
     frames = [f for c in CUTS for f in cut(act, xml, *c)]
-    frames = [f.quantize(colors=96, method=Image.Quantize.MEDIANCUT) for f in frames]
+    # one palette for the whole gif, per-frame palettes made the white parts go yellow in some cuts
+    sheet = Image.new("RGB", (W, H * 8))
+    for i, f in enumerate(frames[::max(1, len(frames) // 8)][:8]):
+        sheet.paste(f, (0, i * H))
+    pal = sheet.quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+    frames = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
     frames[0].save(sys.argv[2], save_all=True, append_images=frames[1:], duration=1000 * (50 // FPS) // 50, loop=0, optimize=True)
     print(f"{len(frames)} frames -> {sys.argv[2]}")
 
