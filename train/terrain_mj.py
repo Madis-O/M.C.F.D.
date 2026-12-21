@@ -6,8 +6,8 @@ import mujoco
 from play_mj import mac
 
 
-def _spec():
-    return mujoco.MjSpec.from_string(mac.mjcf())
+def _spec(xml=None):
+    return mujoco.MjSpec.from_string(xml or mac.mjcf())
 
 
 def _box(spec, name, pos, half, rgba=(0.45, 0.45, 0.5, 1), quat=(1, 0, 0, 0)):
@@ -82,9 +82,9 @@ def playground(spec, rng):
                      rgb1=[0.45, 0.6, 0.8], rgb2=[0.1, 0.12, 0.18], width=256, height=256)
 
 
-def load(kind, seed=0):
-    """like mac.load(), on rough ground. kind: blocks | stairs | playground"""
-    spec = _spec()
+def load(kind, seed=0, xml=None):
+    """like mac.load(), on rough ground. kind: blocks | stairs | playground. xml = another mac mjcf, e.g. parts_mj with the real parts on"""
+    spec = _spec(xml)
     if kind == "blocks":
         blocks(spec, np.random.default_rng(seed))
     elif kind == "stairs":
